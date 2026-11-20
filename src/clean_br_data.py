@@ -10,7 +10,7 @@ from matplotlib import pyplot as plt
 from rapidfuzz import fuzz
 from rapidfuzz.process import cdist
 
-from src.utils.data_loading import PATHS
+from src.utils.data_loading import PATHS, load_raw_tracklists
 
 # TODO - remove "Unreleased" from names and artists
 
@@ -341,7 +341,7 @@ def clean_data(
 
 
 if __name__ == "__main__":
-    raw_df = pd.read_csv(PATHS.raw.tracklist_1001_set_lists)
+    raw_df = load_raw_tracklists()
     final_df = clean_data(raw_df, save_visualisation=True)
 
     final_df.to_csv(PATHS.processed.cleaned_boiler_room_data_csv, encoding="utf-8", index=False)
