@@ -1,0 +1,65 @@
+import { lazy, Suspense } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { StatusOverlay } from './components/StatusOverlay';
+import { GRAPH_URL } from './config';
+import { toGraphLoadError } from './datasource/errors';
+import { createStaticFileSource } from './datasource/staticFileSource';
+import { useGraphData } from './hooks/useGraphData';
+
+const GraphExplorer = lazy(() => import('./components/GraphExplorer'));
+const source = createStaticFileSource(GRAPH_URL); // module-level: stable across renders
+
+export default function App() {
+  const { state, retry } = useGraphData(source);
+  const stats = state.status === 'ready' ? state.payload.stats : null;
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="flex items-baseline justify-between gap-4 border-b border-border px-4 py-3">
+        <h1 className="text-sm font-medium tracking-wide">Boiler Room Graph</h1>
+        {stats && (
+          <p className="text-xs text-muted tabular-nums">
+            {stats.nodes.toLocaleString()} artists · {stats.edges.toLocaleString()} connections
+          </p>
+        )}
+      </header>
+
+      <main className="relative flex-1 overflow-hidden">
+        {state.status === 'loading' && <StatusOverlay variant="loading" />}
+        {state.status === 'error' && (
+          <StatusOverlay
+            variant="error"
+            kind={state.error.kind}
+            detail={state.error.message}
+            onRetry={retry}
+          />
+        )}
+        {state.status === 'ready' &&
+          (state.payload.nodes.length === 0 ? (
+            <StatusOverlay variant="empty" />
+          ) : (
+            <ErrorBoundary
+              fallback={(error, reset) => {
+                const e = toGraphLoadError(error);
+                return (
+                  <StatusOverlay
+                    variant="error"
+                    kind={e.kind}
+                    detail={e.message}
+                    onRetry={() => {
+                      reset();
+                      retry();
+                    }}
+                  />
+                );
+              }}
+            >
+              <Suspense fallback={<StatusOverlay variant="loading" />}>
+                <GraphExplorer payload={state.payload} />
+              </Suspense>
+            </ErrorBoundary>
+          ))}
+      </main>
+    </div>
+  );
+}

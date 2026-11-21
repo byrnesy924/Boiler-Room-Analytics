@@ -1,0 +1,23 @@
+@import 'tailwindcss';
+
+/* Design tokens. Tailwind v4 turns each --color-* into utilities (bg-bg, text-muted, ...).
+   Stage 3 adds a light theme and the final palette; keep src/graph/style.ts in sync. */
+@theme {
+  --color-bg: #0b0d10;
+  --color-surface: #14171c;
+  --color-fg: #e6e8eb;
+  --color-muted: #8b929c;
+  --color-border: #22262d;
+  --color-accent: #56b4e9;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+}

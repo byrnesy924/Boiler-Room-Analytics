@@ -83,6 +83,11 @@ class ProcessedDataPaths:
         """Checkpoint of Discogs release searches: (artist, track) -> genres or null."""
         return self.dir / "discogs_search_cache.json"
 
+    @property
+    def web_graph(self) -> Path:
+        """Graph contract v1 for the web front end (src/export_web_graph.py)."""
+        return self.dir / "web" / "graph.v1.json"
+
 
 @dataclass(frozen=True)
 class ResourcePaths:

@@ -13,8 +13,8 @@ Click on the graphic below to check out and interact the network of artists
 # Tech Stack
 W.I.P as of 2026-11-20. Below is yet to be determined. In general, the goal is to do as much heavy lifting as possible offline and with the backend.
 
-**Front End and Graph Rendering**
-- Vite for front end build w/ Tailwind CSS
+**Front End and Graph Rendering** (in [web/](web/); plan in [docs/front_end_design.md](docs/front_end_design.md))
+- Vite + React + TypeScript for front end build w/ Tailwind CSS
 - Graphology + Sigma.js for rending graph
   - Alternative to use cosmos.gl if the graph grows in size
 
@@ -84,6 +84,7 @@ The graph has one node per artist name and four typed, weighted edge types: `pla
 7. Consider using a local LLM or Claude LLM calls to merge artists
 8. Finish the genre search (the two known bugs — `None` ArtistIDs and non-400 Spotify errors — are fixed; still needs a live run, and genres still need to reach the graph: Known Issue 14)
 9. Capture featured artists (`feat.` / `ft.`) as track metadata (e.g. a `FeaturedArtist` column per track) instead of treating them as remixers, and decide how they appear in the graph (Known Issue 16)
+10. Filter the front-end graph by time (date range of sets). Needs back-end support: aggregated edges carry no dates, so the back end must either recompute weighted edges (and ideally layout/communities) for a requested range, or export per-period edge weights the front end can sum. See docs/front_end_design.md, stage 4.
 
 Old:
 - When internet is better take a screenshot of graph for README

@@ -170,3 +170,10 @@ src/boiler_room_analytics.egg-info
 # Local claude setup
 .claude/settings.local.json
 CLAUDE.local.md
+# Web front end (web/)
+web/node_modules/
+web/dist/
+web/public/data/
+!web/src/lib/
+web/test-results/
+web/playwright-report/

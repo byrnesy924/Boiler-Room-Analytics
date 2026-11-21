@@ -1,17 +1,284 @@
-# Outline
-This is an initial outline document that. It covers the basic design of the front end
+# Front end design and implementation plan
 
-# Goals
+Living document. The plan is delivered over several sessions. Update the **Status** column and the
+[Decision log](#decision-log) as stages land.
+
+## Goals
 The front end needs to be:
-- Sleek, modern and minimalist in aesthetic
-- It needs to render a complex graph
-    - My finger in the wind estimate is to contain around 200k edges and around 20-20k nodes at maximum
-    - It can do this by rendering parts at a time (i.e., major nodes and then only loading smaller nodes when zoomed in)
-- It will have an LLM chat feature that uses a GraphRAG architecture
-    - The ability to traverse the graph needs to be relatively fast, but this may be a backend feature only
-- Traversing the graph eloquently from the front end is a bonus
+- Sleek, modern and minimalist in look.
+- Able to render a complex graph.
+    - Rough upper estimate: about 200k edges and 20k nodes.
+    - It can render parts at a time (major nodes first, smaller nodes loaded on zoom).
+- Equipped with an LLM chat feature that uses a GraphRAG architecture.
+    - Graph traversal needs to be fairly fast, but this may be a back-end-only feature.
+- A bonus: smooth graph traversal from the front end.
 
-# Basic tech stack
-- Vite for front end build w/ Tailwind CSS
-- Graphology + Sigma.js for rending graph
-  - Alternative to use cosmos.gl if the graph grows in size
+## Architecture
+
+```
+ offline (Python, SEED=42)                     browser (static SPA)
+ ─────────────────────────                     ────────────────────────────────────────
+ cleaned_boiler_room_data.parquet              GraphSource  ──► validate (valibot)
+   └─ network_analytics builders                    │              │
+        └─ layout + communities                     │              ▼
+             └─ graph.v1.json  ───── fetch ─────────┘        graphology Graph (not reactive)
+                (contract below)                                   │
+                                                                   ▼
+ later: S3/CloudFront or back-end API                     Sigma.js (WebGL) canvas
+        serving the same contract                         + React UI (panels, search, chat)
+```
+
+**Core rule:** the browser never reads the raw track table and never re-implements edge semantics.
+Python turns the parquet into a **versioned graph contract** (nodes with positions and
+communities, typed and weighted edges). The front end consumes only that contract, through a
+`GraphSource` interface. When the back end arrives, it serves the same contract (or a paginated
+version of it), and only the `GraphSource` implementation changes.
+
+> **Why not read the parquet in the browser?** Doing so would mean shipping the 14k-row table,
+> rebuilding `played`/`remixed`/`collab`/`b2b` edges in TypeScript (a second copy of
+> `src/network_analytics.py` that would drift from it), and running layout and Louvain in the
+> browser on every visit. Pre-computing in Python is faster to first render, deterministic
+> (`SEED=42`), and matches how the future back end will work. "Load the parquet for now" means
+> the parquet is the **source** of the exported file.
+
+## Tech stack (defaults; confirm in stage 1)
+
+| Area | Choice | Why / when to switch |
+|---|---|---|
+| Build | Vite + TypeScript `strict`, static SPA | SEO/SSR is not needed |
+| UI | React 19 | Most widely supported and well documented. Switch to Svelte 5 or Preact if the runtime size becomes a concern |
+| Graph | graphology + Sigma.js v3 (WebGL), used directly (no wrapper library) | Move to cosmos.gl if we pass ~50k nodes / 500k edges or panning drops below 30 fps |
+| Styling | Tailwind CSS v4 (`@tailwindcss/vite`) with design tokens as CSS custom properties | |
+| Validation | valibot (small, tree-shakeable) | zod if we need its ecosystem |
+| Tests | Vitest (unit), Playwright + axe (a few end-to-end tests, from stage 2) | |
+| Lint/format | ESLint (typescript-eslint) + Prettier | |
+| Package manager | npm (ships with Node), Node 24 LTS pinned in `.nvmrc` | pnpm caused setup issues on this machine |
+| Hosting (later) | S3 + CloudFront, matching the AWS back end | Cloudflare Pages for the least setup |
+
+## Stages
+
+| # | Stage | Outcome | Status |
+|---|---|---|---|
+| 1 | Foundation | Python export → contract file; `web/` scaffold; whole graph renders with pan/zoom | Done 2026-11-21 (real data: 10,330 nodes, 21,341 edges) |
+| 2 | Core interaction | Search-to-focus, click to select, neighbour highlight, details panel, URL `?node=`, accessible node list | Done 2026-11-21 |
+| 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | |
+| 4 | Filters and exploration | Filter by edge type / community / weight / date range (needs back-end support: see README TODO 10); community overview; "path between two artists" | |
+| 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | |
+| 6 | Chat UI (mocked) | Chat panel, streaming state machine, answers cite node IDs that focus the camera; a mock server returns canned streams | |
+| 7 | Back-end integration | `ApiGraphSource`; chat through the serverless proxy (Lambda → Claude API with graph tools: `search_nodes`, `get_neighbors`, `shortest_path`); rate and cost caps | |
+| 8 | Hosting and CI | S3 + CloudFront via IaC, CSP/security headers, cache policy, CI gates (typecheck, lint, test, build, bundle budget, axe) | |
+
+Stages 2–4 depend only on the contract, so they can go ahead while the back end is still
+changing. Stage 5 changes the contract (v2), so agree it with the data-engineering work first.
+Stages 6–7 need the GraphRAG back end's API shape; stage 6 deliberately mocks it.
+
+---
+
+## Stage 1 in detail: foundation
+
+**Goal:** `npm run dev` opens a minimalist page that loads the full current graph from a versioned
+JSON file produced from `cleaned_boiler_room_data.parquet`. Nodes are coloured by Louvain
+community and sized by weighted degree. Pan and zoom are smooth, and labels appear on zoom.
+Loading and error states work. Typecheck, lint, tests and build all pass.
+
+### 1.0 Prerequisites
+- Install Node 24 LTS (includes npm). It is not on PATH at the moment.
+- Confirm the defaults in the table above (React, npm, `web/` location).
+
+### 1.1 Graph contract v1
+The single source of truth for what the front end receives. It is mirrored by
+`SCHEMA_VERSION`/exporter in Python and by the valibot schema in TypeScript. **A change to either
+side is a contract change: bump `schemaVersion` and update this section.**
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-20T12:00:00Z",      // ISO UTC
+  "source": "cleaned_boiler_room_data.parquet", // provenance, free text
+  "stats": { "nodes": 0, "edges": 0, "communities": 0 },
+  "nodes": [
+    {
+      "id": "Ben UFO",          // = Node in graph_schema.md (artist name)
+      "label": "Ben UFO",
+      "x": 0.0, "y": 0.0,       // ForceAtlas2 layout, SEED=42, scaled to [-1000, 1000]
+      "size": 3.2,              // derived from weighted degree, display units
+      "community": 0,           // LouvainCommunity (0 = largest)
+      "communitySize": 412,
+      "degree": 57              // weighted degree (sum of Weight in+out), for filtering/ranking
+    }
+  ],
+  "edges": [
+    { "source": "Ben UFO", "target": "Joy Orbison", "type": "played", "weight": 4 }
+    // type ∈ played | remixed | collab | b2b
+    // played/remixed are directed; collab/b2b undirected with source < target (as in graph_schema.md)
+  ]
+}
+```
+
+Notes:
+- Arrays of objects are fine at the current size (low thousands of nodes). Stage 5 moves to a
+  columnar or binary layout for 200k edges.
+- Direction is derived from `type` on the client (one lookup table), so it is not repeated on
+  every edge.
+- There is no size filter in the export (unlike `network_analytics.py`'s `CommunitySize > 15`).
+  The client filters using `communitySize`.
+
+### 1.2 Python: the exporter (new files)
+
+| File | Contents |
+|---|---|
+| `src/export_web_graph.py` | `build_web_graph(df) -> dict` (pure) and a `__main__` that reads `PATHS[...]` parquet and writes the JSON. It reuses `create_edglist` and `assign_communities` from `src/network_analytics.py` (no new edge logic). Layout uses igraph DrL (`layout_drl`, C implementation, seeded with `SEED`, weighted) on the undirected projection; networkx ForceAtlas2 builds dense n×n arrays (~1.8 GB each at 10.6k nodes) and is not usable, then is scaled to [-1000, 1000]. `size` = `1 + 2·log1p(degree)` (tune in stage 3). Writes compact JSON (`separators=(",", ":")`), with `x`/`y` rounded to 2 decimal places. |
+| `src/utils/data_loading.py` (edit) | Add `PATHS.processed.web_graph` = `data/processed/web/graph.v1.json`. |
+| `tests/test_export_web_graph.py` | Uses a tiny hand-made DataFrame. Checks that `schemaVersion` is present, node IDs are unique, every edge endpoint is a node, edge `type` is in the allowed set, undirected edges have `source < target`, positions are identical across two runs (seeded) and within bounds, and `stats` match the array lengths. |
+
+Run: `uv run python -m src.export_web_graph`, then `uv run pytest tests/test_export_web_graph.py`.
+Record the resulting node/edge counts and file size (raw and gzipped) in the decision log.
+
+### 1.3 Front end scaffold: `web/`
+
+```
+web/
+  .nvmrc                      # 24
+  package.json                # scripts below; npm
+  package-lock.json           # committed, never opened
+  index.html                  # shell: title, theme-color, root div, no-JS message
+  vite.config.ts              # react + tailwind plugins; manualChunks so sigma/graphology are a separate lazy chunk
+  tsconfig.json               # strict, noUncheckedIndexedAccess, verbatimModuleSyntax
+  eslint.config.js            # typescript-eslint strict + react-hooks
+  .prettierrc
+  scripts/sync-data.mjs       # copies ../data/processed/web/graph.v1.json → public/data/ (cross-platform, no bash)
+  public/data/                # gitignored; the contract file is served at /data/graph.v1.json
+  src/
+    main.tsx                  # React root
+    App.tsx                   # layout: header + full-bleed graph area; status overlay
+    index.css                 # @import "tailwindcss"; design tokens (:root custom properties)
+    config.ts                 # GRAPH_URL from import.meta.env.VITE_GRAPH_URL, default /data/graph.v1.json
+    datasource/              # not `data/`: that name is blocked by the CLAUDE.md data rule
+      contract.ts             # valibot schema for contract v1 + inferred TS types (single TS source of truth)
+      source.ts               # interface GraphSource { load(signal: AbortSignal): Promise<GraphPayload> }
+      staticFileSource.ts     # fetch + JSON parse + validate; typed errors (network / http / schema / version)
+    graph/
+      buildGraph.ts           # pure: GraphPayload → mixed graphology multigraph (directed + undirected); edge type stored as `kind` (Sigma reserves `type`) (edge key = `${type}:${s}->${t}`)
+      edgeTypes.ts            # EDGE_TYPES table: directed?, label, display order
+      style.ts                # pure: community → colour (placeholder palette until stage 3), size passthrough
+    components/
+      GraphCanvas.tsx         # lazy-loaded via React.lazy; creates/destroys a Sigma instance in useEffect;
+                              #   graph lives in a ref, never in React state; labelRenderedSizeThreshold for LOD
+      StatusOverlay.tsx       # loading skeleton / error with retry / empty graph
+    hooks/
+      useGraphData.ts         # state machine: idle → loading → ready | error; AbortController on unmount
+  tests/ (or co-located *.test.ts)
+    contract.test.ts          # valid sample passes; wrong version, missing field, unknown edge type fail
+    buildGraph.test.ts        # node/edge counts, attributes copied, parallel typed edges kept separate
+    fixtures/graph.sample.json# small hand-written contract file (~10 nodes)
+```
+
+`package.json` scripts: `dev`, `build` (`tsc -b && vite build`), `preview`, `typecheck`, `lint`,
+`format`, `test` (vitest run), `data:sync`. Initial dependencies: `react`, `react-dom`, `sigma`,
+`graphology`, `graphology-types`, `valibot`. Dev dependencies: `vite`, `@vitejs/plugin-react`,
+`typescript`, `tailwindcss`, `@tailwindcss/vite`, `vitest`, `eslint`, `typescript-eslint`,
+`eslint-plugin-react-hooks`, `prettier`.
+
+Repository-level edits:
+- `.gitignore`: `web/node_modules/`, `web/dist/`, `web/public/data/`.
+- `.gitattributes`: `* text=auto eol=lf` for `web/` (Windows line endings).
+- `CLAUDE.md`: add a short "Front end" block with commands (`cd web; npm run dev|test|typecheck|lint|build`)
+  and "never open `web/node_modules`, `web/dist`, `package-lock.json`, `web/public/data`".
+- `README.md` tech-stack section: link to this document.
+
+### 1.4 Behaviour and design rules for stage 1
+- **Data flow:** `useGraphData` → `StaticFileSource.load()` → valibot `parse` → `buildGraph` →
+  `GraphCanvas` receives the graphology instance. React state holds only status, error and
+  counts.
+- **Performance:** the shell paints before Sigma/graphology are downloaded (lazy chunk). The
+  budget is ≤ 100 KB gzipped initial JS, excluding the graph chunk. Report the chunk sizes from
+  `vite build`.
+- **States:** a loading skeleton, an error with a Retry button (shows which type of failure:
+  network, HTTP status, schema, version), and an empty-graph message.
+- **Accessibility baseline:** the canvas has `role="img"` with an `aria-label` summary ("Graph of
+  N artists and M connections"), and the page has semantic landmarks. The accessible node list
+  comes in stage 2.
+- **Security:** no `innerHTML`. Labels are rendered by Sigma (canvas) or as React text only.
+
+### 1.5 Definition of done (stage 1)
+- [x] `uv run pytest tests/test_export_web_graph.py` passes; the export runs on the real parquet.
+- [x] `npm run typecheck; npm run lint; npm test; npm run build` pass; bundle sizes recorded.
+- [~] (render + labels verified via headless Edge screenshot; pan/zoom needs a manual check) `npm run dev`: the graph renders, pan/zoom work, and labels appear on zoom. Verified in a real
+      browser (screenshot), not assumed.
+- [x] (seen via the schema-error path: real data has an empty node id) Error path checked by renaming the data file (the Retry button shows).
+- [x] Decision log updated with counts, file sizes and any changes to defaults.
+
+### Out of scope for stage 1
+Search, selection, filters, theming polish, chat, tiered loading, hosting.
+
+---
+
+## Stage 2 in detail: core interaction
+
+**Goal:** find an artist, see who they're connected to and how, and move around the graph by
+following those connections, with mouse or keyboard alone. The contract does not change.
+
+### 2.1 Behaviour
+| Action | Result |
+|---|---|
+| Type in the search box | Up to 20 matches, ranked exact > prefix > word-start > substring, then by weighted degree. Accents are ignored (`bjork` finds `Björk`). An empty query lists the 20 most connected artists. |
+| ↑/↓ then Enter (or click a result) | Selects the artist; the camera centres on it; focus moves to the details panel heading. |
+| Click a node | Selects it. Clicking empty canvas clears the selection. |
+| Selection active | The artist and its neighbours stay coloured; everything else dims and loses its label; only the edges touching the artist are drawn, with arrowheads on directed ones. Neighbour labels are forced on when there are ≤ 40 of them. |
+| Details panel | Name, community (with swatch, "Community 3 of 70 · 412 artists"), number of connected artists, and neighbour lists grouped by relation: *Played*, *Played by*, *Remixed*, *Remixed by*, *Collaborated with*, *Back to back with*. Each list is sorted by weight, shows 25 entries with "Show all", and every name is a button that selects that artist. |
+| Escape | Closes the search list, then clears the query, then clears the selection. |
+| URL | `?node=<id>` stays in sync (`history.replaceState`, so Back isn't flooded). Opening a link selects that artist; an unknown id is dropped. |
+| Screen readers | An `aria-live` region announces "Selected X, N connected artists". The search box is an ARIA 1.2 combobox; it is the accessible, keyboard-operable list of nodes. |
+
+### 2.2 Files
+| File | Contents |
+|---|---|
+| `web/src/graph/search.ts` (+ test) | Pure: `createSearchIndex(graph)`, `searchNodes(index, query, limit)`. |
+| `web/src/graph/neighbours.ts` (+ test) | Pure: `neighbourGroups(graph, id)` → relation groups (see the table above), using edge direction and `kind`. |
+| `web/src/graph/highlight.ts` (+ test) | Pure: `selectionReducers(graph, id)` → Sigma `nodeReducer`/`edgeReducer` for dimming and highlighting. |
+| `web/src/state/url.ts` (+ test) | Pure: read/write the `node` query parameter. |
+| `web/src/components/GraphExplorer.tsx` | New lazy-loaded root of the graph view. It builds the graph and search index once, owns the selection and URL sync, and lays out the canvas, search box, details panel and live region. It replaces `GraphCanvas` as the lazy import in `App.tsx`, so all of this stays out of the initial bundle. |
+| `web/src/components/GraphCanvas.tsx` (edit) | Takes `graph`, `selectedId`, `onSelect`; applies the reducers, handles click events, and moves the camera (no animation under `prefers-reduced-motion`). |
+| `web/src/components/SearchBox.tsx` | Combobox. |
+| `web/src/components/DetailsPanel.tsx` | Side panel; on small screens it becomes a bottom sheet. |
+| `web/playwright.config.ts`, `web/e2e/*.spec.ts` | End-to-end tests against the dev server, using the installed Edge (`channel: 'msedge'`, nothing to download). The graph request is stubbed with the sample fixture, so the tests don't depend on the real data. |
+
+New dev dependencies: `@playwright/test`, `@axe-core/playwright`. New script: `npm run e2e`.
+
+### 2.3 End-to-end tests
+1. Keyboard only: Tab to search → type → ↓ → Enter → panel heading shows the artist, URL has
+   `?node=` → activate a neighbour button → panel switches → Escape → panel closes.
+2. Deep link `?node=…` opens with the panel showing.
+3. axe reports no violations, on the initial view and with the panel open.
+4. A graph request returning HTTP 500 shows the error alert with Retry.
+
+### 2.4 Definition of done (stage 2)
+- [x] Typecheck, lint, 24 unit tests, 5 e2e (×3 repeats) and build pass; initial JS 73 KB gzip unchanged, graph chunk 43 KB.
+- [x] Checked via Playwright-driven Edge screenshots on real data (search, deep link, neighbour). Canvas click and hover checked only via e2e and code, not by eye.
+- [x] Decision log updated.
+
+---
+
+## Future data sources
+`GraphSource` is the seam between the front end and the back end:
+- **Now:** `StaticFileSource` loads `/data/graph.v1.json`, exported locally from the parquet.
+- **Back end, static:** the same class, with `VITE_GRAPH_URL` pointing at the gold-layer file on
+  S3/CloudFront (versioned path, immutable caching).
+- **Back end, dynamic (stage 5/7):** `ApiGraphSource` adds `loadOverview()`,
+  `loadCommunity(id)` and `loadNeighbourhood(id, depth)` for tiered loading and chat-driven
+  focus. The contract becomes v2; v1 stays readable during the transition.
+
+## Decision log
+| Date | Decision |
+|---|---|
+| 2026-11-20 | The front end consumes a Python-exported graph contract, not the raw parquet; layout and communities are precomputed (`SEED=42`). |
+| 2026-11-20 | The front end lives in `web/` (Python stays in `src/`). |
+| 2026-11-21 | Package manager: npm instead of pnpm (pnpm caused setup issues). |
+| 2026-11-21 | Layout with python-igraph DrL (networkx ForceAtlas2 is dense O(n²) memory). Current graph: 10,601 nodes, 21,466 edges. |
+| 2026-11-21 | ESLint 10 (9 is EOL). Bundle: initial JS 73 KB gzip, lazy graph chunk 39 KB gzip. Graph file 2.85 MB raw / 0.46 MB gzip. |
+| 2026-11-21 | Edge colour is opaque (pre-blended): rgba edges rendered near-white on Sigma's transparent canvas. |
+| 2026-11-21 | **Blocker:** `cleaned_boiler_room_data.parquet` predates the Known Issue 1 fix (84 blank name cells → empty-string hub node), so contract validation rejects the export. Fix by re-running `src/clean_br_data.py`. Front end checked with a temporary export (blanks nulled in memory: 10,599 nodes, 21,328 edges, 74 communities). |
+| 2026-11-21 | Stage 3 notes: DrL gives a round hairball; only the top 7 of ~74 communities are coloured. Try log-weighted / tuned DrL or ForceAtlas2 (graphology, offline in Node) and a better palette strategy. |
+| 2026-11-21 | Stage 2: camera targets are computed from graph coordinates (`graphToViewport` → `viewportToFramedGraph`), because `getNodeDisplayData` can briefly hold raw coordinates after `setSetting` (sent the camera off-screen). The first focus on a new renderer jumps instead of animating (an early animation was cut short). Custom dark hover label (Sigma's default is a white box). Dev-only `window.__sigma` for debugging. |
+| 2026-11-21 | E2E: Playwright + axe on the installed Edge (`channel: 'msedge'`, SwiftShader WebGL); graph stubbed with the fixture. One failure in the first 15 repeated runs (not reproduced in 35 since); watch for flakiness. |
+| 2026-11-21 | Stage 3 notes: centre the selection in the area left of the details panel; hub artists' leaf neighbours sit on top of them (layout), so their edges are hard to see. |
