@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { samplePayload } from '../testing/sampleGraph';
 import { readNodeParam, withNodeParam } from '../state/url';
 import { buildGraph, edgeKey } from './buildGraph';
+import { neighbourhoodBox, ratioToFit } from './focus';
 import { FORCE_LABEL_MAX_NEIGHBOURS, selectionReducers } from './highlight';
 import { neighbourGroups } from './neighbours';
 import { createSearchIndex, normalise, searchNodes } from './search';
@@ -113,5 +114,43 @@ describe('url', () => {
     expect(readNodeParam('?node=')).toBeNull();
     expect(withNodeParam('http://x/app/?a=1#h', 'Ben UFO')).toBe('/app/?a=1&node=Ben+UFO#h');
     expect(withNodeParam('http://x/?node=A&a=1', null)).toBe('/?a=1');
+  });
+});
+
+describe('focus', () => {
+  it('boxes the artist and same-community neighbours only, with radii', () => {
+    // Ben UFO (community 0) neighbours: Joy Orbison (0). Skream/Björk are community 1.
+    const box = neighbourhoodBox(graph, 'Ben UFO');
+    const ben = graph.getNodeAttributes('Ben UFO');
+    const joy = graph.getNodeAttributes('Joy Orbison');
+    expect(box.minX).toBeCloseTo(ben.x - ben.size);
+    expect(box.maxX).toBeCloseTo(joy.x + joy.size);
+  });
+
+  it('zooms in to fit, never out, and not past the floor', () => {
+    expect(ratioToFit(100, 800, 1)).toBeCloseTo(0.25); // 100px should become 400px
+    expect(ratioToFit(2000, 800, 0.5)).toBe(0.5); // already too big: keep the current zoom
+    expect(ratioToFit(0.001, 800, 1)).toBe(0.01);
+    expect(ratioToFit(0, 800, 0.7)).toBe(0.7);
+  });
+});
+
+describe('cross-community edge level of detail', () => {
+  // In the sample, Joy Orbison (community 0) -> Skream (community 1) is the only cross edge.
+  const cross = edgeKey({ type: 'remixed', source: 'Joy Orbison', target: 'Skream' });
+  const inside = edgeKey({ type: 'played', source: 'Ben UFO', target: 'Joy Orbison' });
+  const hidden = (vis: Parameters<typeof selectionReducers>[2], edge: string) =>
+    selectionReducers(graph, null, vis).edgeReducer(edge, graph.getEdgeAttributes(edge)).hidden ===
+    true;
+
+  it('hides cross edges when zoomed out, keeps island edges', () => {
+    expect(hidden('none', cross)).toBe(true);
+    expect(hidden('none', inside)).toBe(false);
+    expect(hidden('all', cross)).toBe(false);
+  });
+
+  it('shows a cross edge only when an end is on screen', () => {
+    expect(hidden(new Set(['Skream']), cross)).toBe(false);
+    expect(hidden(new Set(['Ben UFO']), cross)).toBe(true);
   });
 });

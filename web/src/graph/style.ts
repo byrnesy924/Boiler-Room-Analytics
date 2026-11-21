@@ -21,15 +21,18 @@ const COMMUNITY_COLOURS = [
   '#1fa3b8', // cyan
   '#8a9a1e', // olive
 ] as const;
-const OTHER_COMMUNITY = '#5b616b';
+// Communities outside the top 10: slate blue, 4.9:1 on the background (was grey #5b616b, 3.1:1).
+const OTHER_COMMUNITY = '#6f7fa3';
 
 // Opaque on purpose: Sigma's transparent canvas composites rgba edge colours as if
-// premultiplied, which made 18%-alpha grey render near white. This is --color-muted at ~20%
-// over --color-bg, pre-blended. Revisit with the theme work in stage 3.
-export const EDGE_COLOUR = '#262a30';
+// premultiplied, which made 18%-alpha grey render near white. Subtle dark blue: 1.5:1 on the
+// background, and slate nodes sit at 3.6:1 on top of it.
+export const EDGE_COLOUR = '#22304a';
+// Edges between communities: one step dimmer (1.3:1), so an island's own structure reads first.
+export const CROSS_EDGE_COLOUR = '#1a2436';
 export const LABEL_COLOUR = '#e6e8eb'; // = --color-fg
 // Selection: non-neighbours recede almost to the background; selected edges stand out.
-export const DIMMED_NODE_COLOUR = '#1e2127';
+export const DIMMED_NODE_COLOUR = '#171c26';
 export const SELECTED_EDGE_COLOUR = '#8b929c'; // = --color-muted
 export const HOVER_SURFACE_COLOUR = '#14171c'; // = --color-surface
 export const HOVER_BORDER_COLOUR = '#3a3f47';
@@ -38,7 +41,11 @@ export function communityColour(community: number): string {
   return COMMUNITY_COLOURS[community] ?? OTHER_COMMUNITY;
 }
 
-/** Thin edges; heavier play counts slightly thicker, on a log scale. */
-export function edgeSize(weight: number): number {
-  return 0.4 + 0.3 * Math.log1p(weight);
+/**
+ * Edge thickness in graph units (sizes are drawn in graph space, like node sizes): a fraction
+ * of the smallest node's radius, slightly thicker for heavier play counts. Sigma's
+ * minEdgeThickness keeps them visible when zoomed out.
+ */
+export function edgeSize(weight: number, unit: number): number {
+  return unit * (0.15 + 0.1 * Math.log1p(weight));
 }

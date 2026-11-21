@@ -2,7 +2,7 @@ import Graph from 'graphology';
 import type { EdgeTypeName, GraphEdge, GraphPayload } from '../datasource/contract';
 import { GraphLoadError } from '../datasource/errors';
 import { EDGE_TYPES } from './edgeTypes';
-import { EDGE_COLOUR, communityColour, edgeSize } from './style';
+import { CROSS_EDGE_COLOUR, EDGE_COLOUR, communityColour, edgeSize } from './style';
 
 // `type` aliases, not interfaces: graphology requires attribute types with an index signature.
 // Note: Sigma reserves the `type` attribute to pick a render program, so the edge type is `kind`.
@@ -19,6 +19,8 @@ export type NodeAttributes = {
 
 export type EdgeAttributes = {
   kind: EdgeTypeName;
+  /** Endpoints are in different communities (drives level-of-detail hiding). */
+  crossCommunity: boolean;
   weight: number;
   size: number;
   color: string;
@@ -59,16 +61,22 @@ export function buildGraph(payload: GraphPayload): BrGraph {
     });
   }
 
+  // Smallest node radius = the unit for edge thickness (both are in graph coordinates).
+  const unit = payload.nodes.reduce((min, n) => Math.min(min, n.size), Infinity);
   for (const edge of payload.edges) {
     const key = edgeKey(edge);
     if (!graph.hasNode(edge.source) || !graph.hasNode(edge.target)) {
       throw new GraphLoadError('schema', `Edge ${key} references a missing node.`);
     }
+    const crossCommunity =
+      graph.getNodeAttribute(edge.source, 'community') !==
+      graph.getNodeAttribute(edge.target, 'community');
     const attributes: EdgeAttributes = {
       kind: edge.type,
+      crossCommunity,
       weight: edge.weight,
-      size: edgeSize(edge.weight),
-      color: EDGE_COLOUR,
+      size: edgeSize(edge.weight, Number.isFinite(unit) ? unit : 1),
+      color: crossCommunity ? CROSS_EDGE_COLOUR : EDGE_COLOUR,
     };
     if (EDGE_TYPES[edge.type].directed) {
       graph.addDirectedEdgeWithKey(key, edge.source, edge.target, attributes);

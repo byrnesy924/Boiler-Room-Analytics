@@ -25,9 +25,9 @@ def df():
     )
 
 
-def fake_layout(edges, node_ids):
-    """Deterministic stand-in for igraph: nodes on a line."""
-    return {node: (float(i), float(-i)) for i, node in enumerate(node_ids)}
+def fake_layout(edges, nodes):
+    """Deterministic stand-in for the real layout: nodes on a line."""
+    return {node: (float(i), float(-i)) for i, node in enumerate(nodes["Node"])}
 
 
 @pytest.fixture
@@ -73,8 +73,10 @@ def test_positions_scaled_into_bounds(payload):
 
 
 def test_scale_positions_handles_empty_and_single_node():
-    assert ewg.scale_positions({}) == {}
-    assert ewg.scale_positions({"A": (5.0, 5.0)}) == {"A": (0.0, 0.0)}
+    assert ewg.scale_positions({}) == ({}, 1.0)
+    assert ewg.scale_positions({"A": (5.0, 5.0)}) == ({"A": (0.0, 0.0)}, 1.0)
+    positions, factor = ewg.scale_positions({"A": (0.0, 0.0), "B": (4.0, 0.0)})
+    assert factor == ewg.COORD_BOUND / 2 and positions["B"] == (ewg.COORD_BOUND, 0.0)
 
 
 def test_write_is_compact_utf8(payload, tmp_path):
@@ -88,7 +90,6 @@ def test_write_is_compact_utf8(payload, tmp_path):
 def test_igraph_layout_is_seeded(df):
     pytest.importorskip("igraph")
     edges, nodes = ewg.create_edglist(df)
-    ids = nodes["Node"].tolist()
-    first = ewg.igraph_layout(edges, ids, seed=42)
-    assert first == ewg.igraph_layout(edges, ids, seed=42)
-    assert set(first) == set(ids)
+    first = ewg.igraph_layout(edges, nodes, seed=42)
+    assert first == ewg.igraph_layout(edges, nodes, seed=42)
+    assert set(first) == set(nodes["Node"])

@@ -22,32 +22,32 @@ import pandas as pd
 from src.config import SEED
 from src.network_analytics import assign_communities, create_edglist
 from src.utils.data_loading import PATHS
+from src.web_layout import community_layout, undirected_weights
 
 SCHEMA_VERSION = 1
 EDGE_TYPES = ("played", "remixed", "collab", "b2b")
 COORD_BOUND = 1000.0  # positions are scaled into [-COORD_BOUND, COORD_BOUND]
 
 Positions = Mapping[str, tuple[float, float]]
-Layout = Callable[[pd.DataFrame, Sequence[str]], Positions]
+# (edges, nodes) -> positions; nodes has columns Node and LouvainCommunity. Layouts should use
+# one unit = typical spacing between neighbouring nodes (community_layout does), because node
+# sizes are expressed relative to it.
+Layout = Callable[[pd.DataFrame, pd.DataFrame], Positions]
+
+# Node radius in layout units (= typical node spacing): leaves ~0.35, a 300-play hub ~1.1.
+NODE_BASE = 0.25
+NODE_GROWTH = 0.15
 
 
-def undirected_weights(edges: pd.DataFrame) -> pd.DataFrame:
-    """One row per unordered node pair (A < B) with Weight summed across edge types."""
-    s, t = edges["Source"], edges["Target"]
-    first = s < t
-    pairs = pd.DataFrame(
-        {"A": s.where(first, t), "B": t.where(first, s), "Weight": edges["Weight"]}
-    )
-    return pairs.groupby(["A", "B"], as_index=False)["Weight"].sum()
-
-
-def igraph_layout(edges: pd.DataFrame, node_ids: Sequence[str], seed: int = SEED) -> Positions:
-    """Seeded DrL layout (igraph, C implementation; built for graphs with 10k+ nodes).
+def igraph_layout(edges: pd.DataFrame, nodes: pd.DataFrame, seed: int = SEED) -> Positions:
+    """Seeded DrL layout of the whole graph at once (igraph, C implementation). Superseded by
+    ``src.web_layout.community_layout``; kept for comparison.
 
     Direction is ignored for layout: two artists are pulled together however they are linked.
     """
     import igraph as ig  # imported here: only the exporter needs it, not the rest of src/
 
+    node_ids: Sequence[str] = nodes["Node"].tolist()
     index = {node: i for i, node in enumerate(node_ids)}
     pairs = undirected_weights(edges)
     graph = ig.Graph(
@@ -62,20 +62,23 @@ def igraph_layout(edges: pd.DataFrame, node_ids: Sequence[str], seed: int = SEED
 
 def scale_positions(
     positions: Positions, bound: float = COORD_BOUND
-) -> dict[str, tuple[float, float]]:
+) -> tuple[dict[str, tuple[float, float]], float]:
     """Centre the bounding box on the origin, scale (keeping aspect ratio) so the farthest
-    coordinate is ``bound``, and round to 2 dp to keep the file small."""
+    coordinate is ``bound``, and round to 2 dp to keep the file small.
+
+    Returns the positions and the scale factor (output units per layout unit)."""
     if not positions:
-        return {}
+        return {}, 1.0
     xy = np.array(list(positions.values()), dtype=float)
     xy -= (xy.min(axis=0) + xy.max(axis=0)) / 2
     extent = np.abs(xy).max()
-    if extent > 0:
-        xy *= bound / extent
-    return {
+    factor = bound / extent if extent > 0 else 1.0
+    xy *= factor
+    scaled = {
         node: (round(x, 2), round(y, 2))
         for node, (x, y) in zip(positions, xy.tolist(), strict=True)
     }
+    return scaled, factor
 
 
 def weighted_degree(edges: pd.DataFrame) -> pd.Series:
@@ -89,14 +92,16 @@ def weighted_degree(edges: pd.DataFrame) -> pd.Series:
     return ends.groupby("Node")["Weight"].sum()
 
 
-def node_size(degree: int) -> float:
-    """Display size from weighted degree; log so hubs don't swamp the canvas (tune in stage 3)."""
-    return round(1 + 2 * float(np.log1p(degree)), 2)
+def node_size(degree: int, unit: float = 1.0) -> float:
+    """Node radius in coordinate units (the front end draws sizes in graph space, so nodes
+    scale with zoom like map features). Log of weighted degree so hubs don't swamp islands;
+    ``unit`` converts layout units to output coordinates."""
+    return round(unit * (NODE_BASE + NODE_GROWTH * float(np.log1p(degree))), 3)
 
 
 def build_web_graph(
     df: pd.DataFrame,
-    layout: Layout = igraph_layout,
+    layout: Layout = community_layout,
     source: str = "cleaned_boiler_room_data.parquet",
     generated_at: datetime | None = None,
 ) -> dict:
@@ -111,14 +116,14 @@ def build_web_graph(
     nodes = nodes.assign(Degree=nodes["Node"].map(degree).astype(int))
     nodes = nodes.sort_values(["Degree", "Node"], ascending=[False, True], ignore_index=True)
 
-    positions = scale_positions(layout(edges, nodes["Node"].tolist()))
+    positions, unit = scale_positions(layout(edges, nodes[["Node", "LouvainCommunity"]]))
     node_records = [
         {
             "id": row.Node,
             "label": row.Node,
             "x": positions[row.Node][0],
             "y": positions[row.Node][1],
-            "size": node_size(row.Degree),
+            "size": node_size(row.Degree, unit),
             "community": int(row.LouvainCommunity),
             "communitySize": int(row.CommunitySize),
             "degree": int(row.Degree),

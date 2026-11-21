@@ -61,7 +61,7 @@ version of it), and only the `GraphSource` implementation changes.
 |---|---|---|---|
 | 1 | Foundation | Python export → contract file; `web/` scaffold; whole graph renders with pan/zoom | Done 2026-11-21 (real data: 10,330 nodes, 21,341 edges) |
 | 2 | Core interaction | Search-to-focus, click to select, neighbour highlight, details panel, URL `?node=`, accessible node list | Done 2026-11-21 |
-| 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | |
+| 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | Layout done 2026-11-21; rest planned (detailed below) |
 | 4 | Filters and exploration | Filter by edge type / community / weight / date range (needs back-end support: see README TODO 10); community overview; "path between two artists" | |
 | 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | |
 | 6 | Chat UI (mocked) | Chat panel, streaming state machine, answers cite node IDs that focus the camera; a mock server returns canned streams | |
@@ -100,8 +100,8 @@ side is a contract change: bump `schemaVersion` and update this section.**
     {
       "id": "Ben UFO",          // = Node in graph_schema.md (artist name)
       "label": "Ben UFO",
-      "x": 0.0, "y": 0.0,       // ForceAtlas2 layout, SEED=42, scaled to [-1000, 1000]
-      "size": 3.2,              // derived from weighted degree, display units
+      "x": 0.0, "y": 0.0,       // community-islands layout (src/web_layout.py), SEED=42, scaled to [-1000, 1000]
+      "size": 3.2,              // node radius in the SAME units as x/y (drawn in graph space, scales with zoom); log of weighted degree, relative to node spacing
       "community": 0,           // LouvainCommunity (0 = largest)
       "communitySize": 412,
       "degree": 57              // weighted degree (sum of Weight in+out), for filtering/ranking
@@ -259,6 +259,60 @@ New dev dependencies: `@playwright/test`, `@axe-core/playwright`. New script: `n
 
 ---
 
+## Stage 3 in detail: layout first, then visual design
+
+Priority (user, 2026-11-21): **layout quality comes first**. It must be easy to explore, and it
+must still work when the graph is about 10× larger (~100k nodes, ~200k edges).
+
+### 3.1 Layout: community islands (done)
+What the data looks like (2026-11-21): one giant component (99% of nodes); 35% of nodes have
+exactly one neighbour and 68% have at most two; about 70 evenly sized Louvain communities
+(the largest is 5.5% of nodes); 24% of edges cross between communities. A single force layout
+of all of this is a round hairball (stage 1).
+
+`src/web_layout.py` → `community_layout`, the exporter's default:
+1. **Community map:** each community becomes one node (weight = edges between communities),
+   laid out with igraph Fruchterman-Reingold.
+2. **Islands:** each community's core (non-leaf) nodes are laid out on their own, with a weak
+   pull towards the island centre (`GRAVITY`) so weakly connected hubs don't drift to the rim.
+   Each island is a circle whose area is proportional to its member count. One layout unit is
+   the typical spacing between neighbouring nodes.
+3. **Leaves:** a node with exactly one neighbour is placed on a ring around that neighbour, not
+   laid out by force (a third of all nodes at almost no cost; hubs stay visible).
+4. **Packing:** the circles are pulled towards the centre and pushed apart (`separate_circles`)
+   until none overlap, with a gap of 45% of the smaller island's radius (`ISLAND_GAP`).
+
+Scaling: the cost is many small layouts instead of one big one, so it grows roughly linearly
+with the number of communities. The export takes **4.4 s** (DrL took 13 s). Islands also match
+stage 5's per-community chunked loading.
+
+Front-end changes that go with it:
+- **Sizes in graph space:** Sigma's `itemSizesReference: 'positions'` and
+  `zoomToSizeRatioFunction: Math.sqrt`. Nodes scale with zoom like map features, but more slowly
+  than distances, so artists separate as you zoom in. The exporter sets `size` relative to node
+  spacing (`NODE_BASE`, `NODE_GROWTH`), and edge thickness comes from the smallest node size.
+- **Edge level of detail:** edges inside islands always show. Edges between communities (24%
+  of edges; the communities are weak, so these muddy the map) are hidden until you zoom in 5×
+  (camera ratio 0.2). Even then, only those with an end on screen are drawn, in a dimmer blue,
+  recomputed 120 ms after the camera settles (about 900 drawn instead of 5,000 at 6×).
+- **Selection zoom:** fits the artist's same-community neighbourhood to 42% of the view
+  (`graph/focus.ts`), instead of using one fixed zoom level.
+
+### 3.2 Remaining (in order)
+1. **Overview labels:** name each island (for example, its top 2–3 artists) at the community
+   centroid when zoomed out, so the overview can be read without hovering. This is the next
+   step for exploration.
+2. **Layout stability over time:** as data grows, warm-start from the previous export's
+   positions and match communities to the previous run (by Jaccard overlap), so the map doesn't
+   reshuffle between data refreshes.
+3. **Community palette strategy:** 70 islands but 10 colours. Options: colour by island
+   neighbourhood (map colouring), or keep the top 10 and rely on labels.
+4. Theme tokens and a light theme; a legend; edge-type styling; a loading skeleton; centring
+   the selection in the area left of the details panel; zoom/reset controls.
+5. Playwright screenshot comparisons; frame-rate check while panning, at 10× synthetic scale.
+
+---
+
 ## Future data sources
 `GraphSource` is the seam between the front end and the back end:
 - **Now:** `StaticFileSource` loads `/data/graph.v1.json`, exported locally from the parquet.
@@ -282,3 +336,5 @@ New dev dependencies: `@playwright/test`, `@axe-core/playwright`. New script: `n
 | 2026-11-21 | Stage 2: camera targets are computed from graph coordinates (`graphToViewport` → `viewportToFramedGraph`), because `getNodeDisplayData` can briefly hold raw coordinates after `setSetting` (sent the camera off-screen). The first focus on a new renderer jumps instead of animating (an early animation was cut short). Custom dark hover label (Sigma's default is a white box). Dev-only `window.__sigma` for debugging. |
 | 2026-11-21 | E2E: Playwright + axe on the installed Edge (`channel: 'msedge'`, SwiftShader WebGL); graph stubbed with the fixture. One failure in the first 15 repeated runs (not reproduced in 35 since); watch for flakiness. |
 | 2026-11-21 | Stage 3 notes: centre the selection in the area left of the details panel; hub artists' leaf neighbours sit on top of them (layout), so their edges are hard to see. |
+| 2026-11-21 | Stage 3 layout: community islands (`src/web_layout.py`) replace whole-graph DrL; 4.4 s export; scales with the number of communities. Contract v1 shape unchanged, but `size` now means radius in coordinate units (sizes drawn in graph space); exporter and front end changed together. |
+| 2026-11-21 | Stage 3 tuning (user feedback): looser island packing (gap 0.45); communities outside the top 10 in slate blue `#6f7fa3` (4.9:1, was grey 3.1:1); edges dark blue `#22304a`, cross-community edges dimmer `#1a2436`; cross-community edges only below camera ratio 0.2 and only with an end on screen; selection fills 42% of the view. |
