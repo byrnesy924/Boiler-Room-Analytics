@@ -298,18 +298,33 @@ Front-end changes that go with it:
 - **Selection zoom:** fits the artist's same-community neighbourhood to 42% of the view
   (`graph/focus.ts`), instead of using one fixed zoom level.
 
-### 3.2 Remaining (in order)
-1. **Overview labels:** name each island (for example, its top 2–3 artists) at the community
-   centroid when zoomed out, so the overview can be read without hovering. This is the next
-   step for exploration.
-2. **Layout stability over time:** as data grows, warm-start from the previous export's
+### 3.2 Links between islands, and island labels (done)
+Weight alone can't rank links between communities: 97% of the 5,088 have weight 1.
+- **Deep zoom (camera ratio below 0.2):** links between communities are ranked by
+  *specificity*, weight / √(degree A × degree B) (`graph/crossEdges.ts`), which favours a rare
+  link between niche artists over yet another link from a hub. Each on-screen artist shows its
+  top 3, with at most 300 lines overall (at 6× zoom on Skrillex's island: 300, was 887).
+- **Overview and mid zoom:** one line per pair of linked islands, edge to edge, thicker and
+  more opaque the more artist links it summarises; the strongest 40 pairs
+  (`computeBundles`). Hidden when zoomed in or when an artist is selected.
+- **Island labels:** each island's top 2 artists by weighted degree (3 for islands at least
+  90 px across), above the island, with a dot in the island colour and the text in the text
+  colour plus a background halo. Only islands at least 28 px across on screen are labelled,
+  placed greedily from the largest down and skipped if they would overlap
+  (`graph/labelPlacement.ts`); more appear as you zoom in.
+- **Drawing:** both are drawn on two extra 2D canvases in Sigma's layer stack
+  (`components/islandOverlay.ts`), not as fake nodes, so search, stats and clicks see only
+  artists. Sigma doesn't size canvases added with `createCanvas`, so the overlay sizes them.
+
+### 3.3 Remaining (in order)
+1. **Layout stability over time:** as data grows, warm-start from the previous export's
    positions and match communities to the previous run (by Jaccard overlap), so the map doesn't
    reshuffle between data refreshes.
-3. **Community palette strategy:** 70 islands but 10 colours. Options: colour by island
+2. **Community palette strategy:** 70 islands but 10 colours. Options: colour by island
    neighbourhood (map colouring), or keep the top 10 and rely on labels.
-4. Theme tokens and a light theme; a legend; edge-type styling; a loading skeleton; centring
+3. Theme tokens and a light theme; a legend; edge-type styling; a loading skeleton; centring
    the selection in the area left of the details panel; zoom/reset controls.
-5. Playwright screenshot comparisons; frame-rate check while panning, at 10× synthetic scale.
+4. Playwright screenshot comparisons; an accessible list of islands (the labels are canvas-only); frame-rate check while panning, at 10× synthetic scale.
 
 ---
 
@@ -338,3 +353,4 @@ Front-end changes that go with it:
 | 2026-11-21 | Stage 3 notes: centre the selection in the area left of the details panel; hub artists' leaf neighbours sit on top of them (layout), so their edges are hard to see. |
 | 2026-11-21 | Stage 3 layout: community islands (`src/web_layout.py`) replace whole-graph DrL; 4.4 s export; scales with the number of communities. Contract v1 shape unchanged, but `size` now means radius in coordinate units (sizes drawn in graph space); exporter and front end changed together. |
 | 2026-11-21 | Stage 3 tuning (user feedback): looser island packing (gap 0.45); communities outside the top 10 in slate blue `#6f7fa3` (4.9:1, was grey 3.1:1); edges dark blue `#22304a`, cross-community edges dimmer `#1a2436`; cross-community edges only below camera ratio 0.2 and only with an end on screen; selection fills 42% of the view. |
+| 2026-11-22 | Cross-community links ranked by specificity (weight / √(deg·deg)), top 3 per on-screen artist, cap 300; overview shows the 40 strongest island-to-island links and greedy-placed island labels (top artists) on extra 2D canvas layers. |

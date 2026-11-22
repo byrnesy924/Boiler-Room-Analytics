@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react';
 import Sigma from 'sigma';
 import type { BrGraph, EdgeAttributes, NodeAttributes } from '../graph/buildGraph';
+import { pickCrossEdges, rankCrossEdges } from '../graph/crossEdges';
 import { drawDarkNodeHover } from '../graph/drawHover';
 import { neighbourhoodBox, ratioToFit } from '../graph/focus';
 import { type CrossEdgeVisibility, selectionReducers } from '../graph/highlight';
+import { computeBundles, computeIslands } from '../graph/islands';
 import { LABEL_COLOUR } from '../graph/style';
+import { drawIslandOverlay } from './islandOverlay';
 
 type Props = {
   graph: BrGraph;
@@ -14,7 +17,8 @@ type Props = {
 
 /** Camera ratio above which cross-community edges are hidden (1 = whole graph in view; 0.2 =
  * zoomed in 5x). Communities are weak, so these edges muddy the map until you are close; even
- * then only those with an end on screen are drawn. */
+ * then only the most specific few per on-screen artist are drawn (pickCrossEdges). Above it,
+ * the overview shows island-to-island links and island labels instead. */
 const ZOOMED_OUT_RATIO = 0.2;
 /** Wait this long after the camera stops before recomputing which nodes are on screen. */
 const SETTLE_MS = 120;
@@ -89,9 +93,12 @@ export function GraphCanvas({ graph, selectedId, onSelect }: Props) {
     // Level of detail for cross-community edges. Zoomed out: none (applied at once when the
     // threshold is crossed). Zoomed in: those touching on-screen nodes, recomputed once the
     // camera settles so panning stays smooth.
+    const ranked = rankCrossEdges(graph);
     const updateCrossEdges = () => {
       crossEdgesRef.current =
-        renderer.getCamera().ratio > ZOOMED_OUT_RATIO ? 'none' : nodesOnScreen(renderer, graph);
+        renderer.getCamera().ratio > ZOOMED_OUT_RATIO
+          ? 'none'
+          : pickCrossEdges(ranked, nodesOnScreen(renderer, graph));
       applyReducers(renderer, graph, selectedRef.current, crossEdgesRef.current);
     };
     updateCrossEdges();
@@ -104,6 +111,28 @@ export function GraphCanvas({ graph, selectedId, onSelect }: Props) {
       }
       settleTimer = setTimeout(updateCrossEdges, SETTLE_MS);
     });
+    // Overview layer: island-to-island links (above edges) and island labels (above labels).
+    const bundleContext = renderer
+      .createCanvas('islandBundles', { afterLayer: 'edges' })
+      .getContext('2d');
+    const labelContext = renderer
+      .createCanvas('islandLabels', { afterLayer: 'labels' })
+      .getContext('2d');
+    const islands = computeIslands(graph);
+    const bundles = computeBundles(graph);
+    if (bundleContext && labelContext) {
+      renderer.on('afterRender', () => {
+        const overview =
+          renderer.getCamera().ratio > ZOOMED_OUT_RATIO && selectedRef.current === null;
+        drawIslandOverlay(
+          renderer,
+          { bundles: bundleContext, labels: labelContext },
+          islands,
+          bundles,
+          { showBundles: overview, showLabels: overview },
+        );
+      });
+    }
     // Dev-only handle for debugging in the console and probing in tests; stripped from builds.
     if (import.meta.env.DEV) Object.assign(window, { __sigma: renderer });
     return () => {

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { samplePayload } from '../testing/sampleGraph';
 import { readNodeParam, withNodeParam } from '../state/url';
 import { buildGraph, edgeKey } from './buildGraph';
+import { pickCrossEdges, rankCrossEdges, salience } from './crossEdges';
 import { neighbourhoodBox, ratioToFit } from './focus';
+import { computeBundles, computeIslands } from './islands';
+import { placeLabels } from './labelPlacement';
 import { FORCE_LABEL_MAX_NEIGHBOURS, selectionReducers } from './highlight';
 import { neighbourGroups } from './neighbours';
 import { createSearchIndex, normalise, searchNodes } from './search';
@@ -149,8 +152,73 @@ describe('cross-community edge level of detail', () => {
     expect(hidden('all', cross)).toBe(false);
   });
 
-  it('shows a cross edge only when an end is on screen', () => {
-    expect(hidden(new Set(['Skream']), cross)).toBe(false);
-    expect(hidden(new Set(['Ben UFO']), cross)).toBe(true);
+  it('shows exactly the picked cross edges', () => {
+    expect(hidden(new Set([cross]), cross)).toBe(false);
+    expect(hidden(new Set<string>(), cross)).toBe(true);
+    expect(hidden(new Set<string>(), inside)).toBe(false);
+  });
+});
+
+describe('cross-edge picking', () => {
+  it('scores specific links above hub links', () => {
+    expect(salience(1, 1, 1)).toBe(1);
+    expect(salience(1, 100, 1)).toBeCloseTo(0.1);
+    expect(salience(2, 4, 4)).toBeCloseTo(0.5);
+  });
+
+  // Hub H (community 0) links to six artists in community 1; L1-L2 is a rare, specific link.
+  const payload = samplePayload();
+  payload.nodes = [];
+  payload.edges = [];
+  const node = (id: string, community: number, degree: number) =>
+    payload.nodes.push({ ...samplePayload().nodes[0]!, id, label: id, community, degree });
+  node('H', 0, 60);
+  node('L1', 0, 1);
+  for (let i = 0; i < 6; i++) {
+    node(`T${i}`, 1, 2);
+    payload.edges.push({ source: 'H', target: `T${i}`, type: 'played', weight: 1 });
+  }
+  node('L2', 1, 1);
+  payload.edges.push({ source: 'L1', target: 'L2', type: 'played', weight: 1 });
+  const g = buildGraph(payload);
+  const ranked = rankCrossEdges(g);
+
+  it('keeps each on-screen node to its top few', () => {
+    expect(pickCrossEdges(ranked, ['H'], 3).size).toBe(3);
+    expect(pickCrossEdges(ranked, ['H', 'L1'], 3).size).toBe(4);
+  });
+
+  it('applies the overall cap by salience', () => {
+    const picked = pickCrossEdges(ranked, ['H', 'L1'], 3, 1);
+    expect([...picked]).toEqual([edgeKey({ type: 'played', source: 'L1', target: 'L2' })]);
+  });
+});
+
+describe('islands and bundles', () => {
+  it('summarises each community, largest first, with top artists', () => {
+    const islands = computeIslands(graph, 1);
+    expect(islands.map((i) => [i.community, i.size, i.topArtists])).toEqual([
+      [0, 2, ['Ben UFO']],
+      [1, 2, ['Skream']],
+    ]);
+    const ben = graph.getNodeAttributes('Ben UFO');
+    expect(islands[0]!.radius).toBeGreaterThanOrEqual(ben.size);
+  });
+
+  it('counts links between community pairs', () => {
+    expect(computeBundles(graph)).toEqual([{ a: 0, b: 1, count: 1 }]);
+  });
+});
+
+describe('label placement', () => {
+  const view = { width: 100, height: 100 };
+  it('keeps boxes in priority order, dropping overlaps and off-screen ones', () => {
+    const boxes = [
+      { x: 10, y: 10, width: 40, height: 10 },
+      { x: 30, y: 12, width: 40, height: 10 }, // overlaps the first
+      { x: 10, y: 50, width: 40, height: 10 },
+      { x: 80, y: 80, width: 40, height: 10 }, // runs off the right edge
+    ];
+    expect(placeLabels(boxes, view)).toEqual([0, 2]);
   });
 });

@@ -31,6 +31,10 @@ export const EDGE_COLOUR = '#22304a';
 // Edges between communities: one step dimmer (1.3:1), so an island's own structure reads first.
 export const CROSS_EDGE_COLOUR = '#1a2436';
 export const LABEL_COLOUR = '#e6e8eb'; // = --color-fg
+export const BACKGROUND_COLOUR = '#0b0d10'; // = --color-bg
+// Island-to-island links at overview: brighter than artist edges (they summarise many), drawn
+// with 18-60% opacity by strength on a 2D canvas (no premultiplied-alpha issue there).
+export const BUNDLE_COLOUR = '#4a6795';
 // Selection: non-neighbours recede almost to the background; selected edges stand out.
 export const DIMMED_NODE_COLOUR = '#171c26';
 export const SELECTED_EDGE_COLOUR = '#8b929c'; // = --color-muted
