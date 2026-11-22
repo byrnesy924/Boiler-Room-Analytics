@@ -61,7 +61,7 @@ version of it), and only the `GraphSource` implementation changes.
 |---|---|---|---|
 | 1 | Foundation | Python export → contract file; `web/` scaffold; whole graph renders with pan/zoom | Done 2026-11-21 (real data: 10,330 nodes, 21,341 edges) |
 | 2 | Core interaction | Search-to-focus, click to select, neighbour highlight, details panel, URL `?node=`, accessible node list | Done 2026-11-21 |
-| 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | Layout done 2026-11-21; rest planned (detailed below) |
+| 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | Done 2026-11-22 (leftovers in 3.5; palette beyond top 10 skipped) |
 | 4 | Filters and exploration | Filter by edge type / community / weight / date range (needs back-end support: see README TODO 10); community overview; "path between two artists" | |
 | 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | |
 | 6 | Chat UI (mocked) | Chat panel, streaming state machine, answers cite node IDs that focus the camera; a mock server returns canned streams | |
