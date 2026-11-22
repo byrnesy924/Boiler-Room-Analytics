@@ -12,7 +12,7 @@
 - Schema: docs/graph_schema.md, docs/data_dictionary.md (read only when relevant).
 
 ## Front end (`web/`, npm, Node 24)
-- Plan + graph contract: docs/front_end_design.md. Contract changes touch `src/export_web_graph.py`, `web/src/datasource/contract.ts` and the doc together.
+- Plan + graph contract: docs/front_end_design.md. Contract changes touch `src/export_web_graph.py`, `web/src/datasource/contract.ts` and the doc together. The front end ↔ back end contract section is duplicated in docs/backend_deisgn.md: keep both identical.
 - Data: `uv run python -m src.export_web_graph`, then `cd web; npm run data:sync`.
 - Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run e2e` (Playwright on installed Edge), `npm run build`; dev server `npm run dev`.
 - Never open `web/node_modules/`, `web/dist/`, `web/package-lock.json`, `web/public/data/`. `web/index.html` is source and may be opened.

@@ -88,6 +88,11 @@ class ProcessedDataPaths:
         """Graph contract v1 for the web front end (src/export_web_graph.py)."""
         return self.dir / "web" / "graph.v1.json"
 
+    @property
+    def web_layout_state(self) -> Path:
+        """Previous layout (island keys and positions) so data refreshes keep the map stable."""
+        return self.dir / "web" / "layout_state.json"
+
 
 @dataclass(frozen=True)
 class ResourcePaths:

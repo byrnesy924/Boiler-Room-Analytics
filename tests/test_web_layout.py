@@ -22,7 +22,7 @@ def islands():
     edges = _edges(rows)
     community = {**dict.fromkeys("ABCDE", 0), **dict.fromkeys("FGHIJ", 1), "P": 2, "Q": 2}
     community.update({f"leaf{i}": 0 for i in range(6)})
-    nodes = pd.DataFrame({"Node": list(community), "LouvainCommunity": list(community.values())})
+    nodes = pd.DataFrame({"Node": list(community), "Community": list(community.values())})
     return edges, nodes
 
 
@@ -60,3 +60,78 @@ def test_islands_do_not_overlap():
     for i in range(3):
         for j in range(i + 1, 3):
             assert np.linalg.norm(xy[i] - xy[j]) >= radii[i] + radii[j]
+
+
+# --- Stability across data refreshes ---------------------------------------------------------
+
+
+def test_match_communities_by_overlap_one_to_one():
+    previous = {10: {"a", "b", "c", "d"}, 11: {"e", "f", "g"}}
+    current = {
+        0: {"a", "b", "c", "x"},  # 3/5 with island 10
+        1: {"e", "f", "g", "h"},  # 3/4 with island 11
+        2: {"a", "q"},  # 1/5 with island 10: below threshold, and 10 is taken anyway
+    }
+    assert wl.match_communities(current, previous) == {0: 10, 1: 11}
+    assert wl.match_communities(current, previous, min_jaccard=0.7) == {1: 11}
+
+
+def test_state_round_trips_through_json(islands):
+    pytest.importorskip("igraph")
+    edges, nodes = islands
+    _, state = wl.community_layout_with_state(edges, nodes, seed=42)
+    restored = wl.LayoutState.from_json(state.to_json())
+    assert restored.islands.keys() == state.islands.keys()
+    assert restored.nodes.keys() == state.nodes.keys()
+    with pytest.raises(ValueError):
+        wl.LayoutState.from_json({**state.to_json(), "version": 99})
+
+
+def test_unchanged_input_with_state_gives_the_same_layout(islands):
+    pytest.importorskip("igraph")
+    edges, nodes = islands
+    first, state = wl.community_layout_with_state(edges, nodes, seed=42)
+    again, _ = wl.community_layout_with_state(edges, nodes, seed=42, previous=state)
+    for node, (x, y) in first.items():
+        assert again[node] == pytest.approx((x, y), abs=1e-3)  # state is rounded to 5 dp
+
+
+def _grown(islands):
+    """The islands fixture plus a new core node K in community 0 and a new community 3."""
+    edges, nodes = islands
+    extra = [("K", "A", "collab", 2), ("K", "B", "collab", 2)]
+    extra += [(s, t, "collab", 3) for s, t in [("X", "Y"), ("Y", "Z"), ("X", "Z")]]
+    extra.append(("X", "F", "played", 1))
+    edges = pd.concat([edges, _edges(extra)], ignore_index=True)
+    more = pd.DataFrame({"Node": ["K", "X", "Y", "Z"], "Community": [0, 3, 3, 3]})
+    return edges, pd.concat([nodes, more], ignore_index=True)
+
+
+def test_growth_keeps_islands_and_known_nodes_in_place(islands):
+    pytest.importorskip("igraph")
+    edges, nodes = islands
+    _, before = wl.community_layout_with_state(edges, nodes, seed=42)
+    grown_edges, grown_nodes = _grown(islands)
+    after_pos, after = wl.community_layout_with_state(
+        grown_edges, grown_nodes, seed=42, previous=before
+    )
+
+    # Every previous island is kept under the same key; the new community gets a new key.
+    assert before.islands.keys() <= after.islands.keys()
+    assert len(after.islands) == len(before.islands) + 1
+    assert after.next_key == before.next_key + 1
+    # Known core nodes keep their island-local positions exactly.
+    for node, (u, v, key) in before.nodes.items():
+        assert after.nodes[node] == pytest.approx((u, v, key))
+    # The new core node sits inside its island, next to its neighbours.
+    assert after.nodes["K"][2] == before.nodes["A"][2]
+    assert np.hypot(*after.nodes["K"][:2]) <= 1 + 1e-9
+    assert set(after_pos) == set(grown_nodes["Node"])
+
+
+def test_without_state_growth_is_laid_out_fresh(islands):
+    pytest.importorskip("igraph")
+    grown_edges, grown_nodes = _grown(islands)
+    fresh = wl.community_layout(grown_edges, grown_nodes, seed=42)
+    explicit, _ = wl.community_layout_with_state(grown_edges, grown_nodes, seed=42, previous=None)
+    assert fresh == explicit

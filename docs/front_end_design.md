@@ -102,7 +102,7 @@ side is a contract change: bump `schemaVersion` and update this section.**
       "label": "Ben UFO",
       "x": 0.0, "y": 0.0,       // community-islands layout (src/web_layout.py), SEED=42, scaled to [-1000, 1000]
       "size": 3.2,              // node radius in the SAME units as x/y (drawn in graph space, scales with zoom); log of weighted degree, relative to node spacing
-      "community": 0,           // LouvainCommunity (0 = largest)
+      "community": 0,           // warm-started Leiden (src/web_communities.py), ranked by size in THIS export (0 = largest); not stable across exports
       "communitySize": 412,
       "degree": 57              // weighted degree (sum of Weight in+out), for filtering/ranking
     }
@@ -316,26 +316,131 @@ Weight alone can't rank links between communities: 97% of the 5,088 have weight 
   (`components/islandOverlay.ts`), not as fake nodes, so search, stats and clicks see only
   artists. Sigma doesn't size canvases added with `createCanvas`, so the overlay sizes them.
 
-### 3.3 Remaining (in order)
-1. **Layout stability over time:** as data grows, warm-start from the previous export's
-   positions and match communities to the previous run (by Jaccard overlap), so the map doesn't
-   reshuffle between data refreshes.
-2. **Community palette strategy:** 70 islands but 10 colours. Options: colour by island
+### 3.3 Layout stability across data refreshes (done)
+The exporter saves `data/processed/web/layout_state.json`: stable island keys, island centres
+and radii, and core nodes' island-local positions. The next export warm-starts from it
+(`--relayout` for a fresh map). See `LayoutState` in `src/web_layout.py`.
+- Communities are matched to previous islands by core-member Jaccard overlap (≥ 0.3,
+  one-to-one). Matched islands keep their key, their place on the map and their members'
+  positions. Unmatched islands made mostly of known artists are put back where those artists
+  were. New islands go next to the islands they link to most. Overlaps are then only pushed
+  apart (no pull towards the centre).
+- New core artists go to the mean of their placed neighbours. Leaves follow their neighbour.
+- Unchanged data gives an identical map (70/70 islands, 6,785/6,785 core artists unmoved).
+
+Simulated refresh (sets before 2024-06-01, then all sets; +3% rows):
+
+| | Median move | 90th percentile |
+|---|---|---|
+| Fresh layout | 52% of map width | 78% |
+| Warm start | 6% | 44% |
+| … artists in the same island as before | 4% | 7% |
+| … artists whose community changed (3,278 of ~6,600) | 22% | 56% |
+
+What remains is **community churn, not layout**: Louvain re-splits weak communities from
+scratch on every run. Experiment (same refresh):
+
+| Community detection | Churn | Modularity |
+|---|---|---|
+| Louvain (current, `network_analytics`) | 37.4% | 0.761 |
+| Leiden, fresh | 39.6% | 0.771 |
+| Leiden, warm-started from the previous membership (igraph, already a dependency) | 10.9% | 0.770 |
+
+**Decision (2026-11-22): the web export uses warm-started Leiden** (`src/web_communities.py`).
+The legacy Graphistry pipeline keeps Louvain, so the two no longer give identical communities.
+- Leiden starts from last run's membership, stored per artist in the layout state (state
+  version 2). Passes repeat until the partition is a fixed point, so unchanged data gives an
+  identical map. One pass alone kept flipping 7–45 boundary artists per rerun.
+- Same simulated refresh, end to end: community churn 12% (fresh Leiden 31%). Artists move a
+  median 1.8% of map width (was 6% with Louvain, 52% fresh). 60 of 65 islands are kept.
+- **Note: communities drift.** Warm starts keep the front end stable but slowly diverge from
+  what a fresh detection would find. Every few months the back end should recompute them from
+  scratch: `uv run python -m src.export_web_graph --fresh-communities`. The layout still warm-starts,
+  so surviving islands keep their place; on unchanged data this moved only 21 of 6,785 core artists.
+  `--relayout` resets both communities and layout. This is a back-end task: README TODO 11 and
+  `docs/backend_deisgn.md`.
+
+### 3.4 Remaining (in order)
+1. **Community palette strategy:** 70 islands but 10 colours. Options: colour by island
    neighbourhood (map colouring), or keep the top 10 and rely on labels.
-3. Theme tokens and a light theme; a legend; edge-type styling; a loading skeleton; centring
+2. Theme tokens and a light theme; a legend; edge-type styling; a loading skeleton; centring
    the selection in the area left of the details panel; zoom/reset controls.
-4. Playwright screenshot comparisons; an accessible list of islands (the labels are canvas-only); frame-rate check while panning, at 10× synthetic scale.
+3. Playwright screenshot comparisons; an accessible list of islands (the labels are canvas-only); frame-rate check while panning, at 10× synthetic scale.
 
 ---
 
-## Future data sources
-`GraphSource` is the seam between the front end and the back end:
-- **Now:** `StaticFileSource` loads `/data/graph.v1.json`, exported locally from the parquet.
-- **Back end, static:** the same class, with `VITE_GRAPH_URL` pointing at the gold-layer file on
-  S3/CloudFront (versioned path, immutable caching).
-- **Back end, dynamic (stage 5/7):** `ApiGraphSource` adds `loadOverview()`,
-  `loadCommunity(id)` and `loadNeighbourhood(id, depth)` for tiered loading and chat-driven
-  focus. The contract becomes v2; v1 stays readable during the transition.
+## Front end ↔ back end contract
+**Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
+together.** Status: parts 1–4 are in force today; the local exporter plays the back end.
+Part 5 (the API) is proposed for stages 5–7.
+
+### 1. Who owns what
+| Back end (Python, offline jobs) | Front end (`web/`, browser) |
+|---|---|
+| Scraping, cleaning, artist merging | Rendering (Sigma.js), interaction, search |
+| Edges and their types/weights (`src/network_analytics.py`) | Level of detail: which edges and labels show at which zoom |
+| Communities (`src/web_communities.py`) and layout (`src/web_layout.py`) | Colours, theme, island labels and links drawn from the payload |
+| The layout state (`layout_state.json`): private, never served | Validating every payload before use (`web/src/datasource/contract.ts`) |
+| Publishing the graph artifact | Reading it only through `GraphSource` (`web/src/datasource/source.ts`) |
+
+The front end never computes edges, communities or positions. If a feature needs one of them
+(e.g. the time filter), the back end provides it.
+
+### 2. The graph artifact
+- **Payload:** graph contract v1 (`docs/front_end_design.md`, section 1.1). The reference
+  implementation is `src/export_web_graph.py`; the front end's validator is the valibot schema in
+  `web/src/datasource/contract.ts`.
+- **Delivery now:** one JSON file, fetched from `VITE_GRAPH_URL` (default `/data/graph.v1.json`).
+- **Delivery with the back end (proposed):** object storage behind a CDN.
+  - Each artifact is immutable at a versioned path, `graph/v1/<generatedAt>.json`, and is cached forever.
+  - A small pointer, `graph/v1/latest.json` = `{ "url", "generatedAt", "sha256" }`, has a short cache. The front end reads the pointer first.
+- **HTTP:** GET only; `Content-Type: application/json`, UTF-8; gzip or brotli; CORS allows the
+  front end's origin only.
+
+### 3. What the back end guarantees for every artifact
+- It validates against its `schemaVersion` before publishing; the same contract tests run on both sides.
+- Node `id`s are unique and non-empty, and every edge end is a node.
+  - Today an `id` is the artist name. Stable artist IDs come with README TODO 6, which is a contract change.
+- **Deterministic and stable:**
+  - The same input gives the same artifact, apart from `generatedAt` (`SEED=42`).
+  - Communities and layout warm-start from the previous run, so a refresh moves the map as little as the data allows.
+- **`community` is a rank by size within one export, not a stable ID.** A stable island key
+  (`communityKey`, already kept in the layout state) is planned for v2, so colours, labels and
+  bookmarks survive refreshes.
+- **Size:** the full graph stays under ~5 MB gzip (0.45 MB today). Beyond that, tiered loading (part 5).
+
+### 4. Versioning and the refresh cycle
+- **`schemaVersion`:** any change to shape or meaning bumps it. The front end rejects versions it
+  doesn't know, with a clear error. During a change, the back end publishes the old and new
+  versions side by side until the front end has switched.
+- **Every data refresh:**
+  - rebuild edges;
+  - re-detect communities with Leiden, warm-started from the previous membership;
+  - warm-start the layout;
+  - publish the artifact and save the layout state.
+  - Record the exporter's stability line (islands kept, core artists unmoved) with the run.
+- **Every few months: fresh communities** (`--fresh-communities`).
+  - Why: warm starts drift slowly from what a fresh detection would find.
+  - The layout still warm-starts, so islands that survive keep their place.
+  - Also do it early if the warm partition's modularity falls clearly below a fresh run's.
+- **A full relayout** (`--relayout`) happens only for a deliberate map redesign: everyone's
+  mental map resets.
+
+### 5. API (proposed, stages 5–7)
+- Same node and edge records as v1, under `/api/v1/`.
+- Responses for one artifact version are immutable, with an `ETag`.
+- Errors return the HTTP status plus `{ "error": { "code", "message" } }`. The front end maps them to its `GraphLoadError` kinds (`network`, `http`, `parse`, `schema`, `version`).
+
+| Endpoint | Returns | Front-end use |
+|---|---|---|
+| `GET /graph/overview` | top artists per community + island-to-island links | first paint at 10× size |
+| `GET /communities/{key}` | one island's nodes and internal edges | zooming into an island |
+| `GET /nodes/{id}/neighbourhood?depth=1` | ego graph | selection, chat focus |
+| `GET /graph?from=YYYY-MM-DD&to=YYYY-MM-DD` | edges re-weighted over the date range; positions from the base map | time filter (README TODO 10) |
+| `POST /chat` | streamed answer (SSE) citing node/edge `id`s | GraphRAG chat |
+
+`StaticFileSource` stays for v1. `ApiGraphSource` adds `loadOverview()`, `loadCommunity(key)`
+and `loadNeighbourhood(id, depth)` behind the same `GraphSource` seam.
 
 ## Decision log
 | Date | Decision |
@@ -354,3 +459,5 @@ Weight alone can't rank links between communities: 97% of the 5,088 have weight 
 | 2026-11-21 | Stage 3 layout: community islands (`src/web_layout.py`) replace whole-graph DrL; 4.4 s export; scales with the number of communities. Contract v1 shape unchanged, but `size` now means radius in coordinate units (sizes drawn in graph space); exporter and front end changed together. |
 | 2026-11-21 | Stage 3 tuning (user feedback): looser island packing (gap 0.45); communities outside the top 10 in slate blue `#6f7fa3` (4.9:1, was grey 3.1:1); edges dark blue `#22304a`, cross-community edges dimmer `#1a2436`; cross-community edges only below camera ratio 0.2 and only with an end on screen; selection fills 42% of the view. |
 | 2026-11-22 | Cross-community links ranked by specificity (weight / √(deg·deg)), top 3 per on-screen artist, cap 300; overview shows the 40 strongest island-to-island links and greedy-placed island labels (top artists) on extra 2D canvas layers. |
+| 2026-11-22 | Layout warm-starts from `layout_state.json` (stable island keys, Jaccard matching, re-formed islands placed where their members were). Residual instability is Louvain churn (37% of artists change community on +3% data); warm-started Leiden measured at 11%, decision pending. |
+| 2026-11-22 | Web communities: warm-started Leiden iterated to a fixed point (`src/web_communities.py`), membership kept in the layout state (v2). Refresh churn 12%, median move 1.8%. `--fresh-communities` for the periodic fresh recompute (back end, every few months). Front end ↔ back end contract written (this doc and `docs/backend_deisgn.md`). |

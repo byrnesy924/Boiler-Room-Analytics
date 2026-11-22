@@ -85,6 +85,7 @@ The graph has one node per artist name and four typed, weighted edge types: `pla
 8. Finish the genre search (the two known bugs — `None` ArtistIDs and non-400 Spotify errors — are fixed; still needs a live run, and genres still need to reach the graph: Known Issue 14)
 9. Capture featured artists (`feat.` / `ft.`) as track metadata (e.g. a `FeaturedArtist` column per track) instead of treating them as remixers, and decide how they appear in the graph (Known Issue 16)
 10. Filter the front-end graph by time (date range of sets). Needs back-end support: aggregated edges carry no dates, so the back end must either recompute weighted edges (and ideally layout/communities) for a requested range, or export per-period edge weights the front end can sum. See docs/front_end_design.md, stage 4.
+11. Recompute the web graph's communities from scratch every few months (back end, scheduled): `uv run python -m src.export_web_graph --fresh-communities`. Normal refreshes warm-start Leiden from the previous membership so the map stays stable, but warm-started communities slowly drift from what a fresh detection would find. See docs/backend_deisgn.md.
 
 Old:
 - When internet is better take a screenshot of graph for README
@@ -94,7 +95,7 @@ Old:
   - asses data quality, clean if necessary
 - design and perform NLP analysis for communities
 - intergate two analyses
-- Experiment with the Leiden algo for community detection rather than Louvain
+- ~~Experiment with the Leiden algo for community detection rather than Louvain~~ Done for the web export (warm-started Leiden, `src/web_communities.py`); the Graphistry pipeline keeps Louvain
 - Re-implement the graph visualisation with Neo4J
 
 ## Running Locally

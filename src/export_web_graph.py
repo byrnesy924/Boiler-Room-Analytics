@@ -2,12 +2,19 @@
 
 Contract: docs/front_end_design.md, section "1.1 Graph contract v1". Any change to the shape of
 the output is a contract change: bump ``SCHEMA_VERSION`` and update the doc and
-``web/src/data/contract.ts`` together.
+``web/src/datasource/contract.ts`` together.
 
-Edges and communities come from ``src/network_analytics.py`` (no edge logic lives here). Layout is
-computed offline so the browser does no heavy work and renders identically every time.
+Edges come from ``src/network_analytics.py`` (no edge logic lives here). Communities
+(``src/web_communities.py``, warm-started Leiden) and layout are computed offline so the browser
+does no heavy work and renders identically every time.
+
+Both warm-start from the previous run (``PATHS.processed.web_layout_state``) so the map stays
+stable when the data is refreshed; see ``src/web_layout.py``.
 
 Run: ``uv run python -m src.export_web_graph``
+  ``--fresh-communities``: recompute communities from scratch (do this every few months, as
+  warm-started communities drift); the layout still warm-starts, so the map moves little.
+  ``--relayout``: fresh communities and a fresh layout (a new map).
 """
 
 import json
@@ -20,19 +27,27 @@ import numpy as np
 import pandas as pd
 
 from src.config import SEED
-from src.network_analytics import assign_communities, create_edglist
+from src.network_analytics import create_edglist
 from src.utils.data_loading import PATHS
-from src.web_layout import community_layout, undirected_weights
+from src.web_communities import initial_membership, leiden_communities
+from src.web_layout import (
+    LayoutState,
+    StableCommunityLayout,
+    community_layout,
+    undirected_weights,
+)
 
 SCHEMA_VERSION = 1
 EDGE_TYPES = ("played", "remixed", "collab", "b2b")
 COORD_BOUND = 1000.0  # positions are scaled into [-COORD_BOUND, COORD_BOUND]
 
 Positions = Mapping[str, tuple[float, float]]
-# (edges, nodes) -> positions; nodes has columns Node and LouvainCommunity. Layouts should use
+# (edges, nodes) -> positions; nodes has columns Node and Community. Layouts should use
 # one unit = typical spacing between neighbouring nodes (community_layout does), because node
 # sizes are expressed relative to it.
 Layout = Callable[[pd.DataFrame, pd.DataFrame], Positions]
+# (edges, nodes) -> community of every node, numbered by size (0 = largest).
+Communities = Callable[[pd.DataFrame, pd.DataFrame], Mapping[str, int]]
 
 # Node radius in layout units (= typical node spacing): leaves ~0.35, a 300-play hub ~1.1.
 NODE_BASE = 0.25
@@ -102,21 +117,24 @@ def node_size(degree: int, unit: float = 1.0) -> float:
 def build_web_graph(
     df: pd.DataFrame,
     layout: Layout = community_layout,
+    communities: Communities = leiden_communities,
     source: str = "cleaned_boiler_room_data.parquet",
     generated_at: datetime | None = None,
 ) -> dict:
-    """Build the contract-v1 payload from the cleaned track table. Pure apart from ``layout``.
+    """Build the contract-v1 payload from the cleaned track table. Pure apart from ``layout``
+    and ``communities``.
 
     Nodes are ordered by weighted degree (descending, then name), so the most connected
     artists come first; later tiered loading can take a prefix as the overview.
     """
     edges, nodes = create_edglist(df)
-    edges, nodes = assign_communities(edges, nodes)
+    community = nodes["Node"].map(communities(edges, nodes[["Node"]]))
+    nodes = nodes.assign(Community=community, CommunitySize=community.map(community.value_counts()))
     degree = weighted_degree(edges)
     nodes = nodes.assign(Degree=nodes["Node"].map(degree).astype(int))
     nodes = nodes.sort_values(["Degree", "Node"], ascending=[False, True], ignore_index=True)
 
-    positions, unit = scale_positions(layout(edges, nodes[["Node", "LouvainCommunity"]]))
+    positions, unit = scale_positions(layout(edges, nodes[["Node", "Community"]]))
     node_records = [
         {
             "id": row.Node,
@@ -124,7 +142,7 @@ def build_web_graph(
             "x": positions[row.Node][0],
             "y": positions[row.Node][1],
             "size": node_size(row.Degree, unit),
-            "community": int(row.LouvainCommunity),
+            "community": int(row.Community),
             "communitySize": int(row.CommunitySize),
             "degree": int(row.Degree),
         }
@@ -144,7 +162,7 @@ def build_web_graph(
         "stats": {
             "nodes": len(node_records),
             "edges": len(edge_records),
-            "communities": int(nodes["LouvainCommunity"].nunique()),
+            "communities": int(nodes["Community"].nunique()),
         },
         "nodes": node_records,
         "edges": edge_records,
@@ -158,15 +176,70 @@ def write_web_graph(payload: dict, path: Path) -> None:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
 
 
+def read_layout_state(path: Path) -> LayoutState | None:
+    """The previous run's layout state, or None if there is none yet."""
+    if not path.is_file():
+        return None
+    return LayoutState.from_json(json.loads(path.read_text(encoding="utf-8")))
+
+
+def write_layout_state(state: LayoutState, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state.to_json(), separators=(",", ":")), encoding="utf-8")
+
+
+def stability_report(previous: LayoutState | None, current: LayoutState) -> str:
+    """One line on how much of the previous map was kept."""
+    if previous is None:
+        return f"fresh layout: {len(current.islands)} islands"
+    kept_islands = len(current.islands.keys() & previous.islands.keys())
+    kept_nodes = sum(
+        1
+        for n, (u, v, k) in current.nodes.items()
+        if n in previous.nodes
+        and previous.nodes[n][2] == k
+        and abs(previous.nodes[n][0] - u) < 1e-4
+        and abs(previous.nodes[n][1] - v) < 1e-4
+    )
+    return (
+        f"warm start: {kept_islands}/{len(current.islands)} islands kept, "
+        f"{len(current.islands) - kept_islands} new; "
+        f"{kept_nodes}/{len(current.nodes)} core nodes unmoved within their island"
+    )
+
+
 if __name__ == "__main__":
+    import argparse
     import gzip
 
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--fresh-communities",
+        action="store_true",
+        help="recompute communities from scratch (layout still warm-starts); every few months",
+    )
+    parser.add_argument(
+        "--relayout",
+        action="store_true",
+        help="ignore the previous state: fresh communities and a fresh layout",
+    )
+    args = parser.parse_args()
+
     df = pd.read_parquet(PATHS.processed.cleaned_boiler_room_data_parquet)
-    payload = build_web_graph(df)
+    previous = None if args.relayout else read_layout_state(PATHS.processed.web_layout_state)
+    initial = {} if args.fresh_communities else initial_membership(previous)
+    layout = StableCommunityLayout(previous)
+    payload = build_web_graph(
+        df, layout=layout, communities=lambda e, n: leiden_communities(e, n, initial=initial)
+    )
     out = PATHS.processed.web_graph
     write_web_graph(payload, out)
+    assert layout.state is not None
+    write_layout_state(layout.state, PATHS.processed.web_layout_state)
     raw = out.read_bytes()
     print(
         f"Wrote {out} | stats {payload['stats']} | "
-        f"{len(raw) / 1e6:.2f} MB raw, {len(gzip.compress(raw)) / 1e6:.2f} MB gzip"
+        f"{len(raw) / 1e6:.2f} MB raw, {len(gzip.compress(raw)) / 1e6:.2f} MB gzip\n"
+        f"Communities: {'fresh' if not initial else 'warm-started'} Leiden | "
+        f"Layout: {stability_report(previous, layout.state)}"
     )
