@@ -1,4 +1,4 @@
-import { type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { BrGraph } from '../graph/buildGraph';
 import { neighbourGroups, type NeighbourGroup } from '../graph/neighbours';
 
@@ -12,6 +12,8 @@ type Props = {
   /** The panel element, so the graph can centre selections in the area it leaves free. */
   panelRef?: Ref<HTMLElement>;
   communityCount: number;
+  /** Shown between the header and the neighbour lists (the path finder). */
+  children?: ReactNode;
   onSelect: (id: string) => void;
   onClose: () => void;
 };
@@ -28,6 +30,7 @@ export function DetailsPanel({
   communityCount,
   onSelect,
   onClose,
+  children,
 }: Props) {
   const node = graph.getNodeAttributes(nodeId);
   const groups = useMemo(() => neighbourGroups(graph, nodeId), [graph, nodeId]);
@@ -74,6 +77,7 @@ export function DetailsPanel({
           </svg>
         </button>
       </div>
+      {children}
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         {groups.map((group) => (
           <RelationList key={group.relation} group={group} onSelect={onSelect} />

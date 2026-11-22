@@ -163,6 +163,64 @@ test('the selection is centred beside the details panel, not under it', async ({
   expect(Math.abs(node.x - (panel.x - 12) / 2)).toBeLessThan(8);
 });
 
+test('island list: pick an island, then Escape shows every island again', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Islands' }).click();
+  const list = page.getByRole('list', { name: /^Islands/ });
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await list.getByRole('button', { name: /^Skream · Björk/ }).click();
+  await expect(list.getByRole('button', { name: /^Skream · Björk/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByText('Showing the island of Skream · Björk, 2 artists.')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(list.getByRole('button', { name: /^Skream · Björk/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
+test('filters: link types and repeats narrow the artists shown; Reset restores', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Filters' }).click();
+  await expect(page.getByText('Showing every artist')).toBeVisible();
+  await page.getByRole('checkbox', { name: /^Played/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^Remixed/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^Collaborated/ }).uncheck();
+  await expect(page.getByText('Showing 2 of 4 artists')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await page.getByRole('slider', { name: 'Linked at least' }).fill('2');
+  await expect(page.getByText('Showing 2 of 4 artists')).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('path between two artists, then follow a step', async ({ page }) => {
+  await page.goto('/?node=Ben%20UFO');
+  await expect(panelHeading(page)).toHaveText('Ben UFO');
+  const picker = page.getByRole('combobox', { name: 'Find a path from Ben UFO to another artist' });
+  await picker.fill('bjork');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+
+  const pathRegion = page.getByRole('region', { name: 'Path' });
+  await expect(pathRegion.getByRole('heading')).toHaveText('Path to Björk (3 links)');
+  await expect(pathRegion.getByRole('listitem')).toHaveText([
+    'Ben UFO',
+    'played Joy Orbison',
+    'remixed Skream',
+    'played back to back with Björk',
+  ]);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // Following a step selects that artist and starts without a path.
+  await pathRegion.getByRole('button', { name: 'Skream' }).click();
+  await expect(panelHeading(page)).toHaveText('Skream');
+  await expect(page.getByRole('region', { name: 'Path' })).toHaveCount(0);
+});
+
 test('a failed graph request shows the error with Retry', async ({ page }) => {
   await page.unrouteAll();
   await stubGraph(page, 500);

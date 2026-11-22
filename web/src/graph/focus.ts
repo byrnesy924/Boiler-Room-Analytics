@@ -35,10 +35,29 @@ export function ratioToFit(
   currentRatio: number,
   fill = 0.5,
   minRatio = 0.01,
+  allowZoomOut = false,
 ): number {
   if (!(boxPixels > 0) || !(viewportPixels > 0)) return currentRatio;
   const ratio = currentRatio * (boxPixels / (viewportPixels * fill));
-  return Math.max(minRatio, Math.min(currentRatio, ratio));
+  return Math.max(minRatio, allowZoomOut ? Math.min(1, ratio) : Math.min(currentRatio, ratio));
+}
+
+/** Graph-space box around a set of artists (including their radii). */
+export function nodesBox(graph: BrGraph, nodes: Iterable<string>): Box {
+  const box: Box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const node of nodes) {
+    const { x, y, size } = graph.getNodeAttributes(node);
+    box.minX = Math.min(box.minX, x - size);
+    box.minY = Math.min(box.minY, y - size);
+    box.maxX = Math.max(box.maxX, x + size);
+    box.maxY = Math.max(box.maxY, y + size);
+  }
+  return box;
+}
+
+/** Graph-space box around a circle (an island). */
+export function circleBox(x: number, y: number, radius: number): Box {
+  return { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius };
 }
 
 export type Rect = { left: number; top: number; width: number; height: number };

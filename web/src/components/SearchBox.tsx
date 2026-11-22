@@ -7,6 +7,10 @@ type Props = {
   onSelect: (id: string) => void;
   /** Lets the parent return focus here when the details panel closes. */
   inputRef?: Ref<HTMLInputElement>;
+  /** Accessible name (visually hidden) and placeholder; default: searching for an artist. */
+  label?: string;
+  placeholder?: string;
+  autoFocus?: boolean;
 };
 
 /**
@@ -14,7 +18,15 @@ type Props = {
  * exposed with aria-activedescendant. This is also the keyboard/screen-reader route into the
  * graph, which is otherwise a canvas.
  */
-export function SearchBox({ index, colourOf, onSelect, inputRef }: Props) {
+export function SearchBox({
+  index,
+  colourOf,
+  onSelect,
+  inputRef,
+  label = 'Search artists',
+  placeholder = 'Search artists…',
+  autoFocus = false,
+}: Props) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -64,7 +76,7 @@ export function SearchBox({ index, colourOf, onSelect, inputRef }: Props) {
   return (
     <div className="relative">
       <label htmlFor={`${listId}-input`} className="sr-only">
-        Search artists
+        {label}
       </label>
       <input
         id={`${listId}-input`}
@@ -73,7 +85,8 @@ export function SearchBox({ index, colourOf, onSelect, inputRef }: Props) {
         role="combobox"
         autoComplete="off"
         spellCheck={false}
-        placeholder="Search artists…"
+        placeholder={placeholder}
+        autoFocus={autoFocus}
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"

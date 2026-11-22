@@ -1,4 +1,5 @@
 import type { BrGraph } from './buildGraph';
+import { type EdgeFilter, NO_FILTER, edgePasses } from './filters';
 
 export type Island = {
   community: number;
@@ -48,10 +49,14 @@ export type Bundle = { a: number; b: number; count: number };
  * Links between islands: one per pair of communities, counting the artist-to-artist edges
  * between them. The strongest `limit` pairs, most links first.
  */
-export function computeBundles(graph: BrGraph, limit = 40): Bundle[] {
+export function computeBundles(
+  graph: BrGraph,
+  limit = 40,
+  filter: EdgeFilter = NO_FILTER,
+): Bundle[] {
   const counts = new Map<string, Bundle>();
   graph.forEachEdge((_e, attributes, _s, _t, s, t) => {
-    if (!attributes.crossCommunity) return;
+    if (!attributes.crossCommunity || !edgePasses(attributes, filter)) return;
     const a = Math.min(s.community, t.community);
     const b = Math.max(s.community, t.community);
     const key = `${a}-${b}`;

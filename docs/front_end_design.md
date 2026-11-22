@@ -62,8 +62,8 @@ version of it), and only the `GraphSource` implementation changes.
 | 1 | Foundation | Python export → contract file; `web/` scaffold; whole graph renders with pan/zoom | Done 2026-11-21 (real data: 10,330 nodes, 21,341 edges) |
 | 2 | Core interaction | Search-to-focus, click to select, neighbour highlight, details panel, URL `?node=`, accessible node list | Done 2026-11-21 |
 | 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | Done 2026-11-22 (leftovers in 3.5; palette beyond top 10 skipped) |
-| 4 | Filters and exploration | Filter by edge type / community / weight / date range (needs back-end support: see README TODO 10); community overview; "path between two artists" | |
-| 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | |
+| 4 | Filters and exploration | Filter by edge type / community / weight / date range (needs back-end support: see README TODO 10); community overview; "path between two artists" | Done 2026-11-22, except the date filter (README TODO 10) |
+| 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | Deferred until the new scrapers grow the data (README TODO 12) |
 | 6 | Chat UI (mocked) | Chat panel, streaming state machine, answers cite node IDs that focus the camera; a mock server returns canned streams | |
 | 7 | Back-end integration | `ApiGraphSource`; chat through the serverless proxy (Lambda → Claude API with graph tools: `search_nodes`, `get_neighbors`, `shortest_path`); rate and cost caps | |
 | 8 | Hosting and CI | S3 + CloudFront via IaC, CSP/security headers, cache policy, CI gates (typecheck, lint, test, build, bundle budget, axe) | |
@@ -378,10 +378,33 @@ The legacy Graphistry pipeline keeps Louvain, so the two no longer give identica
 
 ### 3.5 Remaining
 1. Playwright screenshot comparisons (catch unintended visual changes).
-2. An accessible list of islands (the island labels are canvas-only, so screen readers can't reach them). Could double as a visible "browse islands" menu.
+2. ~~An accessible list of islands~~ Done in stage 4 (the Islands list).
 3. Frame-rate check while panning, at 10× synthetic scale.
 
 ---
+
+## Stage 4 in detail: filters and exploration (done, except dates)
+All client-side on contract v1; no contract change.
+- **Islands** (button under the search box): every community, largest first, named after its
+  top artists, with its size. Picking one flies the camera to it, dims everything else and
+  draws only links inside it. Escape (or "Show every island") steps back.
+  - This is also the accessible island list from 3.5: the canvas labels' content as buttons.
+- **Filters:**
+  - by link type (played, remixed, collaborated, back to back);
+  - by "linked at least N times" (1–5).
+  - Failing links are hidden, and so are artists left without a visible link, so a filter shows its own network (e.g. only back-to-back sets: 47 links). Island-to-island links follow the filter.
+  - The count of artists shown is announced. Reset restores everything.
+- **Path between two artists** (in the details panel):
+  - Pick a second artist. Breadth-first search finds the fewest-links path, following links in either direction and respecting the filters. Directed links are read in the walking direction ("was remixed by").
+  - Only the path is drawn, bright, and the camera fits all of it. Each step is a button that selects that artist.
+  - Says so when the two artists aren't connected.
+- **Code:**
+  - `src/graph/filters.ts`, `src/graph/paths.ts`, and `viewReducers` in `highlight.ts` (precedence: path > selection > island > filter);
+  - components `ExploreTools`, `IslandList`, `FilterPanel`, `PathFinder`.
+- **Not done:**
+  - **Date range:** needs the back end (README TODO 10, contract part 5).
+  - Filters, the picked island and the path aren't in the URL yet (only `?node=`).
+- **Tests:** unit tests for filters, paths and both view modes; e2e for the island list, the filters (with axe) and the path (with axe).
 
 ## Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
@@ -476,3 +499,4 @@ and `loadNeighbourhood(id, depth)` behind the same `GraphSource` seam.
 | 2026-11-22 | Layout warm-starts from `layout_state.json` (stable island keys, Jaccard matching, re-formed islands placed where their members were). Residual instability is Louvain churn (37% of artists change community on +3% data); warm-started Leiden measured at 11%, decision pending. |
 | 2026-11-22 | Web communities: warm-started Leiden iterated to a fixed point (`src/web_communities.py`), membership kept in the layout state (v2). Refresh churn 12%, median move 1.8%. `--fresh-communities` for the periodic fresh recompute (back end, every few months). Front end ↔ back end contract written (this doc and `docs/backend_deisgn.md`). |
 | 2026-11-22 | Stage 3 polish: dark/light themes (`GraphPalette` per theme, recoloured in place), legend, edge-type styling in selections, selection centred beside the details panel, zoom controls, loading skeleton. Community colouring beyond the top 10 skipped (user decision). E2E capped at 4 workers: at 8 the SwiftShader pages timed out on first load. |
+| 2026-11-22 | Stage 4: island list (doubles as the accessible island list), link-type and repeat filters (artists without a visible link hidden), and fewest-links path between two artists (BFS, direction ignored, filter-aware). Date filter waits for the back end. Stage 5 (scale) deferred until the scrapers grow the data (README TODO 12). |
