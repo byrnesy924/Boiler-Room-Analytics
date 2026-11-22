@@ -2,7 +2,7 @@ import Graph from 'graphology';
 import type { EdgeTypeName, GraphEdge, GraphPayload } from '../datasource/contract';
 import { GraphLoadError } from '../datasource/errors';
 import { EDGE_TYPES } from './edgeTypes';
-import { CROSS_EDGE_COLOUR, EDGE_COLOUR, communityColour, edgeSize } from './style';
+import { type GraphPalette, PALETTES, communityColour, edgeSize } from './style';
 
 // `type` aliases, not interfaces: graphology requires attribute types with an index signature.
 // Note: Sigma reserves the `type` attribute to pick a render program, so the edge type is `kind`.
@@ -38,7 +38,7 @@ export function edgeKey(edge: Pick<GraphEdge, 'type' | 'source' | 'target'>): st
  * are directed, `collab`/`b2b` undirected, and two names can be linked by several edge types.
  * Throws GraphLoadError('schema') on duplicate nodes or dangling edges.
  */
-export function buildGraph(payload: GraphPayload): BrGraph {
+export function buildGraph(payload: GraphPayload, palette: GraphPalette = PALETTES.dark): BrGraph {
   const graph: BrGraph = new Graph<NodeAttributes, EdgeAttributes>({
     type: 'mixed',
     multi: true,
@@ -54,7 +54,7 @@ export function buildGraph(payload: GraphPayload): BrGraph {
       x: node.x,
       y: node.y,
       size: node.size,
-      color: communityColour(node.community),
+      color: communityColour(node.community, palette),
       community: node.community,
       communitySize: node.communitySize,
       degree: node.degree,
@@ -76,7 +76,7 @@ export function buildGraph(payload: GraphPayload): BrGraph {
       crossCommunity,
       weight: edge.weight,
       size: edgeSize(edge.weight, Number.isFinite(unit) ? unit : 1),
-      color: crossCommunity ? CROSS_EDGE_COLOUR : EDGE_COLOUR,
+      color: crossCommunity ? palette.crossEdge : palette.edge,
     };
     if (EDGE_TYPES[edge.type].directed) {
       graph.addDirectedEdgeWithKey(key, edge.source, edge.target, attributes);
@@ -85,4 +85,16 @@ export function buildGraph(payload: GraphPayload): BrGraph {
     }
   }
   return graph;
+}
+
+/** Recolour every node and edge for a theme, in place (no rebuild, camera kept). */
+export function applyPalette(graph: BrGraph, palette: GraphPalette): void {
+  graph.updateEachNodeAttributes((_node, attrs) => ({
+    ...attrs,
+    color: communityColour(attrs.community, palette),
+  }));
+  graph.updateEachEdgeAttributes((_edge, attrs) => ({
+    ...attrs,
+    color: attrs.crossCommunity ? palette.crossEdge : palette.edge,
+  }));
 }

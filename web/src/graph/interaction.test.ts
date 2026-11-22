@@ -9,7 +9,7 @@ import { placeLabels } from './labelPlacement';
 import { FORCE_LABEL_MAX_NEIGHBOURS, selectionReducers } from './highlight';
 import { neighbourGroups } from './neighbours';
 import { createSearchIndex, normalise, searchNodes } from './search';
-import { DIMMED_NODE_COLOUR } from './style';
+import { PALETTES } from './style';
 
 const graph = buildGraph(samplePayload());
 
@@ -87,7 +87,7 @@ describe('selectionReducers', () => {
       color: attrs('Joy Orbison').color,
     });
     expect(nodeReducer('Björk', attrs('Björk'))).toMatchObject({
-      color: DIMMED_NODE_COLOUR,
+      color: PALETTES.dark.dimmedNode,
       label: null,
     });
 

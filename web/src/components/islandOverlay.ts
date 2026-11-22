@@ -5,7 +5,7 @@ import type Sigma from 'sigma';
 import type { EdgeAttributes, NodeAttributes } from '../graph/buildGraph';
 import type { Bundle, Island } from '../graph/islands';
 import { type Box, placeLabels } from '../graph/labelPlacement';
-import { BACKGROUND_COLOUR, BUNDLE_COLOUR, LABEL_COLOUR } from '../graph/style';
+import { type GraphPalette, communityColour } from '../graph/style';
 
 type Renderer = Sigma<NodeAttributes, EdgeAttributes>;
 
@@ -17,7 +17,7 @@ const LABEL_FONT = '500 12px system-ui, sans-serif';
 const LABEL_HEIGHT = 16;
 const DOT_SPACE = 12;
 
-export type OverlayState = { showBundles: boolean; showLabels: boolean };
+export type OverlayState = { showBundles: boolean; showLabels: boolean; palette: GraphPalette };
 
 /**
  * Size the canvas to the renderer (Sigma doesn't resize canvases added with createCanvas; they
@@ -66,7 +66,7 @@ export function drawIslandOverlay(
   if (state.showBundles && bundles.length > 0) {
     const ctx = layers.bundles;
     const max = bundles[0]?.count ?? 1;
-    ctx.strokeStyle = BUNDLE_COLOUR;
+    ctx.strokeStyle = state.palette.bundle;
     ctx.lineCap = 'round';
     for (const bundle of bundles) {
       const a = byCommunity.get(bundle.a);
@@ -115,14 +115,14 @@ export function drawIslandOverlay(
       const { island, text, box } = candidates[i] as (typeof candidates)[number];
       const cy = box.y + LABEL_HEIGHT / 2;
       // Identity on the mark (dot in the island colour), text in the text colour.
-      ctx.fillStyle = island.colour;
+      ctx.fillStyle = communityColour(island.community, state.palette);
       ctx.beginPath();
       ctx.arc(box.x + 4, cy, 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.lineWidth = 4;
-      ctx.strokeStyle = BACKGROUND_COLOUR; // halo keeps text readable over nodes and lines
+      ctx.strokeStyle = state.palette.background; // halo keeps text readable over nodes and lines
       ctx.strokeText(text, box.x + DOT_SPACE, cy);
-      ctx.fillStyle = LABEL_COLOUR;
+      ctx.fillStyle = state.palette.label;
       ctx.fillText(text, box.x + DOT_SPACE, cy);
     }
   }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { BrGraph } from '../graph/buildGraph';
 import { neighbourGroups, type NeighbourGroup } from '../graph/neighbours';
 
@@ -7,6 +7,10 @@ const COLLAPSED_COUNT = 25;
 type Props = {
   graph: BrGraph;
   nodeId: string;
+  /** Community colour in the current theme. */
+  colour: string;
+  /** The panel element, so the graph can centre selections in the area it leaves free. */
+  panelRef?: Ref<HTMLElement>;
   communityCount: number;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -16,7 +20,15 @@ type Props = {
  * Plain-DOM details for the selected artist. Mount with key={nodeId} so "Show all" state
  * resets per artist. Focus moves to the heading so keyboard and screen-reader users land here.
  */
-export function DetailsPanel({ graph, nodeId, communityCount, onSelect, onClose }: Props) {
+export function DetailsPanel({
+  graph,
+  nodeId,
+  colour,
+  panelRef,
+  communityCount,
+  onSelect,
+  onClose,
+}: Props) {
   const node = graph.getNodeAttributes(nodeId);
   const groups = useMemo(() => neighbourGroups(graph, nodeId), [graph, nodeId]);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -28,6 +40,7 @@ export function DetailsPanel({ graph, nodeId, communityCount, onSelect, onClose 
 
   return (
     <aside
+      ref={panelRef}
       aria-labelledby={headingId}
       className="absolute top-3 right-3 bottom-3 flex w-80 flex-col overflow-hidden rounded-lg border border-border bg-surface/95 shadow-xl backdrop-blur max-sm:inset-x-3 max-sm:top-auto max-sm:h-[50dvh] max-sm:w-auto"
     >
@@ -42,7 +55,7 @@ export function DetailsPanel({ graph, nodeId, communityCount, onSelect, onClose 
             {node.label}
           </h2>
           <p className="flex items-center gap-2 text-xs text-muted">
-            <span aria-hidden className="size-2 rounded-full" style={{ background: node.color }} />
+            <span aria-hidden className="size-2 rounded-full" style={{ background: colour }} />
             Community {node.community + 1} of {communityCount} ·{' '}
             {node.communitySize.toLocaleString()} artists
           </p>

@@ -7,6 +7,9 @@ const PORT = 4173;
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  // Every page renders WebGL in software (SwiftShader) against the on-demand dev server; at
+  // the default (half the cores = 8) first loads timed out. 4 is stable and still quick.
+  workers: 4,
   reporter: 'list',
   use: {
     ...devices['Desktop Edge'],

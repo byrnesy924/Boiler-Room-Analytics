@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { PALETTES, type ThemeName } from '../src/graph/style';
 import { samplePayload } from '../src/testing/sampleGraph';
 
 // Stub the graph file with the small fixture so tests don't depend on the real export.
@@ -25,6 +26,9 @@ test('keyboard only: search, select, follow a neighbour, close', async ({ page }
   // The header counts appear before the lazy graph chunk; wait for the search box itself.
   await expect(search(page)).toBeVisible();
 
+  // Header first (theme toggle), then the search box.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(search(page)).toBeFocused();
   await page.keyboard.type('joy');
@@ -75,6 +79,88 @@ test('no axe violations, with and without the panel', async ({ page }) => {
   await page.goto('/?node=Ben%20UFO');
   await expect(panelHeading(page)).toHaveText('Ben UFO');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+/** The DOM tokens in effect, to compare with the canvas palette. */
+async function domTokens(page: Page) {
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    const token = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
+    return { bg: token('bg'), fg: token('fg'), muted: token('muted'), surface: token('surface') };
+  });
+}
+
+const expectedTokens = (theme: ThemeName) => ({
+  bg: PALETTES[theme].background,
+  fg: PALETTES[theme].label,
+  muted: PALETTES[theme].muted,
+  surface: PALETTES[theme].hoverSurface,
+});
+
+test('theme follows the system, toggles, persists, and matches the canvas palette', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await expect(search(page)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await domTokens(page)).toEqual(expectedTokens('light'));
+
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // A stored "dark" must beat the light system preference in CSS too.
+  expect(await domTokens(page)).toEqual(expectedTokens('dark'));
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('light theme has no axe violations, with the panel and legend open', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/?node=Ben%20UFO');
+  await expect(panelHeading(page)).toHaveText('Ben UFO');
+  await page.getByText('Legend').click();
+  await expect(page.getByText('Other communities')).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('zoom buttons and shortcuts move the camera; fit resets it', async ({ page }) => {
+  await page.goto('/');
+  await expect(search(page)).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // instant camera moves
+  const ratio = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __sigma: { getCamera(): { ratio: number } } }).__sigma.getCamera()
+          .ratio,
+    );
+  const start = await ratio();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(ratio).toBeLessThan(start);
+  await page.keyboard.press('-');
+  await page.keyboard.press('-');
+  await expect.poll(ratio).toBeGreaterThan(start);
+  await page.getByRole('button', { name: 'Show the whole map' }).click();
+  await expect.poll(ratio).toBeCloseTo(start, 5);
+});
+
+test('the selection is centred beside the details panel, not under it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?node=Skream');
+  await expect(panelHeading(page)).toHaveText('Skream');
+  const panel = await page.getByRole('complementary').boundingBox();
+  const node = await page.evaluate(() => {
+    type Renderer = {
+      getGraph(): { getNodeAttributes(id: string): { x: number; y: number } };
+      graphToViewport(p: { x: number; y: number }): { x: number; y: number };
+    };
+    const sigma = (window as unknown as { __sigma: Renderer }).__sigma;
+    return sigma.graphToViewport(sigma.getGraph().getNodeAttributes('Skream'));
+  });
+  if (panel === null) throw new Error('details panel has no box');
+  // Centre of the free area: half of (panel.left - 12px gap), within a few pixels.
+  expect(Math.abs(node.x - (panel.x - 12) / 2)).toBeLessThan(8);
 });
 
 test('a failed graph request shows the error with Retry', async ({ page }) => {

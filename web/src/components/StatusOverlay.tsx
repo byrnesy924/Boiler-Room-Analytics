@@ -9,6 +9,18 @@ const ERROR_TITLES: Record<GraphLoadErrorKind, string> = {
   unknown: 'Something went wrong',
 };
 
+/** cx, cy, r of the loading skeleton's islands (a loose cluster, largest near the middle). */
+const SKELETON_ISLANDS: readonly (readonly [number, number, number])[] = [
+  [96, 58, 26],
+  [140, 40, 15],
+  [52, 34, 13],
+  [146, 84, 12],
+  [48, 86, 16],
+  [104, 104, 8],
+  [176, 62, 7],
+  [20, 58, 6],
+];
+
 type Props =
   | { variant: 'loading' }
   | { variant: 'empty' }
@@ -19,9 +31,19 @@ export function StatusOverlay(props: Props) {
   return (
     <div className="absolute inset-0 grid place-items-center p-6 text-center">
       {props.variant === 'loading' && (
-        <p role="status" className="text-sm text-muted motion-safe:animate-pulse">
-          Loading graph…
-        </p>
+        <div role="status" className="flex flex-col items-center gap-5">
+          {/* Skeleton: faint islands where the map will appear, so the wait reads as "map coming". */}
+          <svg
+            aria-hidden
+            viewBox="0 0 200 120"
+            className="w-64 max-w-[70vw] fill-border motion-safe:animate-pulse"
+          >
+            {SKELETON_ISLANDS.map(([cx, cy, r]) => (
+              <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} />
+            ))}
+          </svg>
+          <p className="text-sm text-muted">Loading graph…</p>
+        </div>
       )}
       {props.variant === 'empty' && (
         <p role="status" className="text-sm text-muted">

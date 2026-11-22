@@ -1,23 +1,35 @@
 import type { Attributes } from 'graphology-types';
 import type { Settings } from 'sigma/settings';
 import type { NodeDisplayData, PartialButFor } from 'sigma/types';
-import { HOVER_BORDER_COLOUR, HOVER_SURFACE_COLOUR, LABEL_COLOUR } from './style';
+import type { GraphPalette } from './style';
 
 /**
- * Label box for hovered/highlighted nodes. Sigma's default draws a white box, which made our
- * light label text unreadable on the dark theme. Same geometry, dark surface and hairline.
+ * Label box for hovered/highlighted nodes, in the theme's colours. Sigma's default always draws
+ * a white box, which made the dark theme's light label text unreadable. Same geometry.
  */
-export function drawDarkNodeHover<
-  N extends Attributes = Attributes,
-  E extends Attributes = Attributes,
-  G extends Attributes = Attributes,
->(
+export function makeDrawNodeHover(palette: GraphPalette) {
+  return function drawNodeHover<
+    N extends Attributes = Attributes,
+    E extends Attributes = Attributes,
+    G extends Attributes = Attributes,
+  >(
+    context: CanvasRenderingContext2D,
+    data: PartialButFor<NodeDisplayData, 'x' | 'y' | 'size' | 'label' | 'color'>,
+    settings: Settings<N, E, G>,
+  ): void {
+    drawHover(context, data, settings.labelSize, settings.labelWeight, settings.labelFont, palette);
+  };
+}
+
+function drawHover(
   context: CanvasRenderingContext2D,
   data: PartialButFor<NodeDisplayData, 'x' | 'y' | 'size' | 'label' | 'color'>,
-  settings: Settings<N, E, G>,
+  size: number,
+  weight: string,
+  font: string,
+  palette: GraphPalette,
 ): void {
-  const size = settings.labelSize;
-  context.font = `${settings.labelWeight} ${size}px ${settings.labelFont}`;
+  context.font = `${weight} ${size}px ${font}`;
   const label = data.label ?? '';
   const padding = 4;
   const textWidth = label ? context.measureText(label).width : 0;
@@ -30,19 +42,19 @@ export function drawDarkNodeHover<
   context.beginPath();
   context.arc(data.x, data.y, data.size + 2, 0, Math.PI * 2);
   context.lineWidth = 2;
-  context.strokeStyle = LABEL_COLOUR;
+  context.strokeStyle = palette.label;
   context.stroke();
 
   if (!label) return;
   context.beginPath();
   context.roundRect(boxX, boxY, boxWidth, boxHeight, 4);
-  context.fillStyle = HOVER_SURFACE_COLOUR;
+  context.fillStyle = palette.hoverSurface;
   context.fill();
   context.lineWidth = 1;
-  context.strokeStyle = HOVER_BORDER_COLOUR;
+  context.strokeStyle = palette.hoverBorder;
   context.stroke();
 
-  context.fillStyle = LABEL_COLOUR;
+  context.fillStyle = palette.label;
   context.textBaseline = 'middle';
   context.fillText(label, boxX + padding + 1, data.y);
   context.textBaseline = 'alphabetic';

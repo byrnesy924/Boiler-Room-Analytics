@@ -5,23 +5,33 @@ import { GRAPH_URL } from './config';
 import { toGraphLoadError } from './datasource/errors';
 import { createStaticFileSource } from './datasource/staticFileSource';
 import { useGraphData } from './hooks/useGraphData';
+import { useTheme } from './hooks/useTheme';
+import { ThemeToggle } from './components/ThemeToggle';
 
 const GraphExplorer = lazy(() => import('./components/GraphExplorer'));
 const source = createStaticFileSource(GRAPH_URL); // module-level: stable across renders
 
 export default function App() {
   const { state, retry } = useGraphData(source);
+  const [theme, toggleTheme] = useTheme();
   const stats = state.status === 'ready' ? state.payload.stats : null;
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-baseline justify-between gap-4 border-b border-border px-4 py-3">
+      <header className="flex items-center justify-between gap-4 border-b border-border px-4 py-2">
         <h1 className="text-sm font-medium tracking-wide">Boiler Room Graph</h1>
-        {stats && (
-          <p className="text-xs text-muted tabular-nums">
-            {stats.nodes.toLocaleString()} artists · {stats.edges.toLocaleString()} connections
-          </p>
-        )}
+        <div className="flex items-center gap-3">
+          {stats ? (
+            <p className="text-xs text-muted tabular-nums">
+              {stats.nodes.toLocaleString()} artists · {stats.edges.toLocaleString()} connections
+            </p>
+          ) : (
+            state.status === 'loading' && (
+              <span aria-hidden className="h-3 w-44 rounded bg-border motion-safe:animate-pulse" />
+            )
+          )}
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
       </header>
 
       <main className="relative flex-1 overflow-hidden">
@@ -55,7 +65,7 @@ export default function App() {
               }}
             >
               <Suspense fallback={<StatusOverlay variant="loading" />}>
-                <GraphExplorer payload={state.payload} />
+                <GraphExplorer payload={state.payload} theme={theme} />
               </Suspense>
             </ErrorBoundary>
           ))}

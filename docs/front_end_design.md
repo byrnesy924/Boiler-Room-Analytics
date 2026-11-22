@@ -360,12 +360,26 @@ The legacy Graphistry pipeline keeps Louvain, so the two no longer give identica
   `--relayout` resets both communities and layout. This is a back-end task: README TODO 11 and
   `docs/backend_deisgn.md`.
 
-### 3.4 Remaining (in order)
-1. **Community palette strategy:** 70 islands but 10 colours. Options: colour by island
-   neighbourhood (map colouring), or keep the top 10 and rely on labels.
-2. Theme tokens and a light theme; a legend; edge-type styling; a loading skeleton; centring
-   the selection in the area left of the details panel; zoom/reset controls.
-3. Playwright screenshot comparisons; an accessible list of islands (the labels are canvas-only); frame-rate check while panning, at 10× synthetic scale.
+### 3.4 Theme and polish (done)
+- **Themes.**
+  - Dark and light. Light follows the system preference until the viewer picks one with the header toggle; the pick is stored on the device.
+  - DOM tokens live in `index.css`. They switch on `data-theme`, and also on `prefers-color-scheme` so first paint needs no script.
+  - Canvas colours are one `GraphPalette` per theme (`src/graph/style.ts`). A switch recolours the graph in place (`applyPalette`), keeping the camera and the selection.
+  - The light categorical steps were validated with the dataviz validator on `#f5f6f8`.
+  - An e2e test checks that the CSS tokens match the palette in both themes.
+- **Legend** (collapsible, bottom left): the top 10 communities named after their most connected artist, other communities, size, lines and island links, and the edge styles in a selection.
+- **Edge-type styling in a selection:**
+  - played/remixed: muted lines with arrowheads (towards the track's artist);
+  - collab/b2b ("worked together"): brighter plain lines, drawn on top.
+- **Selection centring:** in the area the details panel leaves free (right panel on desktop, bottom sheet on phones; `freeArea`). This fixed a latent bug: Sigma's coordinate conversions are stale until it processes the reducer change, so the effect now calls `renderer.refresh()` first.
+- **Zoom controls** (bottom left) with keyboard shortcuts `+`, `-` and `0` (fit). Reduced motion moves the camera instantly; Sigma's animations divide by a 0 duration.
+- **Loading skeleton:** faint islands and a header placeholder.
+- **Skipped (decision):** colouring more than the top 10 communities. It's fine as is for now.
+
+### 3.5 Remaining
+1. Playwright screenshot comparisons (catch unintended visual changes).
+2. An accessible list of islands (the island labels are canvas-only, so screen readers can't reach them). Could double as a visible "browse islands" menu.
+3. Frame-rate check while panning, at 10× synthetic scale.
 
 ---
 
@@ -461,3 +475,4 @@ and `loadNeighbourhood(id, depth)` behind the same `GraphSource` seam.
 | 2026-11-22 | Cross-community links ranked by specificity (weight / √(deg·deg)), top 3 per on-screen artist, cap 300; overview shows the 40 strongest island-to-island links and greedy-placed island labels (top artists) on extra 2D canvas layers. |
 | 2026-11-22 | Layout warm-starts from `layout_state.json` (stable island keys, Jaccard matching, re-formed islands placed where their members were). Residual instability is Louvain churn (37% of artists change community on +3% data); warm-started Leiden measured at 11%, decision pending. |
 | 2026-11-22 | Web communities: warm-started Leiden iterated to a fixed point (`src/web_communities.py`), membership kept in the layout state (v2). Refresh churn 12%, median move 1.8%. `--fresh-communities` for the periodic fresh recompute (back end, every few months). Front end ↔ back end contract written (this doc and `docs/backend_deisgn.md`). |
+| 2026-11-22 | Stage 3 polish: dark/light themes (`GraphPalette` per theme, recoloured in place), legend, edge-type styling in selections, selection centred beside the details panel, zoom controls, loading skeleton. Community colouring beyond the top 10 skipped (user decision). E2E capped at 4 workers: at 8 the SwiftShader pages timed out on first load. |

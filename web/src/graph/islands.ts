@@ -7,17 +7,16 @@ export type Island = {
   y: number;
   radius: number;
   size: number;
-  colour: string;
   /** Most connected members first (weighted degree), for the overview label. */
   topArtists: string[];
 };
 
 /** One per community, largest first. */
 export function computeIslands(graph: BrGraph, topN = 3): Island[] {
-  type Acc = { sx: number; sy: number; members: string[]; colour: string };
+  type Acc = { sx: number; sy: number; members: string[] };
   const acc = new Map<number, Acc>();
   graph.forEachNode((node, a) => {
-    const entry = acc.get(a.community) ?? { sx: 0, sy: 0, members: [], colour: a.color };
+    const entry = acc.get(a.community) ?? { sx: 0, sy: 0, members: [] };
     entry.sx += a.x;
     entry.sy += a.y;
     entry.members.push(node);
@@ -25,7 +24,7 @@ export function computeIslands(graph: BrGraph, topN = 3): Island[] {
   });
 
   const islands: Island[] = [];
-  for (const [community, { sx, sy, members, colour }] of acc) {
+  for (const [community, { sx, sy, members }] of acc) {
     const x = sx / members.length;
     const y = sy / members.length;
     let radius = 0;
@@ -38,7 +37,7 @@ export function computeIslands(graph: BrGraph, topN = 3): Island[] {
       .sort((p, q) => q.degree - p.degree || p.label.localeCompare(q.label))
       .slice(0, topN)
       .map((a) => a.label);
-    islands.push({ community, x, y, radius, size: members.length, colour, topArtists });
+    islands.push({ community, x, y, radius, size: members.length, topArtists });
   }
   return islands.sort((p, q) => q.size - p.size || p.community - q.community);
 }

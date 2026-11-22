@@ -4,17 +4,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GraphPayload } from '../datasource/contract';
 import { buildGraph } from '../graph/buildGraph';
 import { createSearchIndex } from '../graph/search';
+import { PALETTES, type ThemeName, communityColour } from '../graph/style';
 import { readNodeParam, withNodeParam } from '../state/url';
 import { DetailsPanel } from './DetailsPanel';
 import { GraphCanvas } from './GraphCanvas';
+import { Legend } from './Legend';
 import { SearchBox } from './SearchBox';
 
-type Props = { payload: GraphPayload };
+type Props = { payload: GraphPayload; theme: ThemeName };
 
-export default function GraphExplorer({ payload }: Props) {
+export default function GraphExplorer({ payload, theme }: Props) {
+  const palette = PALETTES[theme];
+  // Built once per payload; theme changes recolour it in place (GraphCanvas).
   const graph = useMemo(() => buildGraph(payload), [payload]);
   const index = useMemo(() => createSearchIndex(graph), [graph]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   // Selection starts from ?node= if that artist exists; an unknown id is dropped below.
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -46,7 +51,10 @@ export default function GraphExplorer({ payload }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedId, close]);
 
-  const colourOf = useCallback((id: string) => graph.getNodeAttribute(id, 'color'), [graph]);
+  const colourOf = useCallback(
+    (id: string) => communityColour(graph.getNodeAttribute(id, 'community'), palette),
+    [graph, palette],
+  );
   const announcement =
     selectedId === null
       ? ''
@@ -54,15 +62,25 @@ export default function GraphExplorer({ payload }: Props) {
 
   return (
     <div className="absolute inset-0">
-      <GraphCanvas graph={graph} selectedId={selectedId} onSelect={select} />
-      <div className="absolute top-3 left-3 w-72 max-sm:right-3 max-sm:w-auto">
+      {/* First in tab order: search, then zoom controls, legend, details. */}
+      <div className="absolute top-3 left-3 z-10 w-72 max-sm:right-3 max-sm:w-auto">
         <SearchBox index={index} colourOf={colourOf} onSelect={select} inputRef={searchRef} />
       </div>
+      <GraphCanvas
+        graph={graph}
+        palette={palette}
+        selectedId={selectedId}
+        onSelect={select}
+        panelRef={panelRef}
+      />
+      <Legend graph={graph} palette={palette} />
       {selectedId !== null && (
         <DetailsPanel
           key={selectedId}
           graph={graph}
           nodeId={selectedId}
+          colour={colourOf(selectedId)}
+          panelRef={panelRef}
           communityCount={payload.stats.communities}
           onSelect={select}
           onClose={close}

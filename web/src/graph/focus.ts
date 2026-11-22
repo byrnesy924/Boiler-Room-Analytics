@@ -40,3 +40,20 @@ export function ratioToFit(
   const ratio = currentRatio * (boxPixels / (viewportPixels * fill));
   return Math.max(minRatio, Math.min(currentRatio, ratio));
 }
+
+export type Rect = { left: number; top: number; width: number; height: number };
+
+/**
+ * The part of the graph container a panel doesn't cover, in container pixels, so a selection
+ * can be centred where it is actually visible. Handles the details panel on the right (desktop)
+ * or along the bottom (phones).
+ */
+export function freeArea(container: Rect, panel: Rect | null, gap = 12): Rect {
+  const full = { left: 0, top: 0, width: container.width, height: container.height };
+  if (panel === null) return full;
+  // A wide panel is a bottom sheet (phones); a narrow one sits on the right (desktop).
+  if (panel.width >= container.width * 0.6) {
+    return { ...full, height: Math.max(0, panel.top - container.top - gap) };
+  }
+  return { ...full, width: Math.max(0, panel.left - container.left - gap) };
+}
