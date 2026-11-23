@@ -7,6 +7,101 @@ TODO
 
 # Architecture
 
+## Graph versioning, storage and publishing (proposed, 2026-11-23)
+The web graph is **precomputed offline**, never built when someone opens the site. A visitor's
+browser downloads a finished, cached JSON file from the CDN; no compute runs per visit. The only
+per-request compute is the chat Lambda (contract part 6).
+
+### Today (local)
+1. `uv run python -m src.main`: raw set lists → `clean_data` → cleaned parquet in `data/processed/`
+   (plus genres and the Graphistry view). Not versioned; each run overwrites.
+2. `uv run python -m src.export_web_graph`: reads the cleaned parquet and the previous
+   `layout_state.json` → writes `data/processed/web/graph.v1.json` and a new layout state.
+   A separate command, run by hand.
+3. `cd web; npm run data:sync`: copies the graph into the dev server's `web/public/data/`.
+
+Nothing here is in git (`data/` and `web/public/data/` are not committed), and the layout state,
+which can't be rebuilt, exists only on one machine.
+
+### Target pipeline
+Three jobs, each reading one versioned input and writing one versioned output:
+
+```
+scrapers ──► raw (bronze) ──► clean job (silver parquet, runId) ──► graph export job ──► publish
+            set lists         src/main.py / clean_data              src/export_web_graph   S3 + CDN
+```
+
+| Step | Reads | Writes | Version id |
+|---|---|---|---|
+| Clean (`src/main.py` today) | raw set lists | `silver/cleaned_boiler_room_data/run=<runId>/data.parquet` + `_manifest.json` | `runId` = UTC timestamp of the run, e.g. `20261123T100000Z` |
+| Graph export | one silver `runId` + the layout state that `latest.json` points at | graph JSON, new layout state, graph manifest | `graphVersion` (below) |
+| Publish | the export's outputs | public graph file, then `latest.json` | same `graphVersion` |
+
+- **Trigger:** the export runs when a new silver run lands, e.g. an S3 event or a Step Functions
+  step after the clean job. It can also be run by hand (`--fresh-communities` every few months,
+  `--relayout` for a redesign).
+- **Compute:** about 5 s today; minutes at 10× size. A Lambda container image (python-igraph,
+  ≤ 15 min, up to 10 GB memory) fits; move to Fargate if it outgrows that.
+- **Unchanged data is not republished:** if the new graph's content hash matches the current one,
+  the export stops before publishing.
+- One silver run can produce several graphs (e.g. a later `--fresh-communities` run on the same
+  parquet), so the graph version is separate from the parquet version. The graph manifest
+  records which silver `runId` it came from.
+
+### The graph version
+`graphVersion = <generatedAt>-<sha8>`, e.g. `2026-11-23T10:00:00Z-3fa91c2e`.
+- `generatedAt`: UTC time of the export (sorts by time, readable).
+- `sha8`: first 8 hex characters of the SHA-256 of the canonical payload (sorted keys, no
+  whitespace) with `generatedAt` and `graphVersion` left out. The same data gives the same hash.
+- Written by the exporter into the payload (contract part 2) and used unchanged as the file
+  name, in `latest.json`, as the layout-state folder, in chat (`context.graphVersion`,
+  `meta.graphVersion`) and in the UI. One id on both sides.
+- Separate from `schemaVersion` (the shape of the file; part 4).
+
+### Storage
+```
+s3://<public-bucket>/graph/v1/<graphVersion>.json          immutable; Cache-Control: public, max-age=31536000, immutable
+s3://<public-bucket>/graph/v1/latest.json                   {graphVersion, url, sha256}; Cache-Control: max-age=60
+s3://<private-bucket>/silver/cleaned_boiler_room_data/run=<runId>/data.parquet
+s3://<private-bucket>/silver/cleaned_boiler_room_data/run=<runId>/_manifest.json
+s3://<private-bucket>/web-state/<graphVersion>/layout_state.json
+s3://<private-bucket>/web-state/<graphVersion>/manifest.json
+```
+- **Public bucket:** no public access; served only through CloudFront (origin access control),
+  gzip/brotli, CORS for the site's origin.
+- **Private bucket:** never served. S3 versioning on. The layout state is the one file that can't
+  be rebuilt: losing it moves every island on the next export.
+- **Graph manifest** (`manifest.json`): `graphVersion`, `schemaVersion`, `sha256`, silver
+  `runId`, exporter git commit, flags used (`--fresh-communities`, `--relayout`), node and edge
+  counts, and the exporter's stability line (islands kept, core artists unmoved).
+- **Silver manifest** (`_manifest.json`): `runId`, raw inputs read, row count, git commit.
+
+### Publishing a new graph
+1. Export: read the silver run and the layout state of the current `latest.json` version.
+2. Validate the payload against `schemaVersion` (contract tests); stop on failure.
+3. Upload `graph/v1/<graphVersion>.json`; read it back and check the SHA-256.
+4. Upload the layout state and manifest under `web-state/<graphVersion>/`.
+5. Overwrite `latest.json` with the new version; invalidate only `latest.json` in CloudFront.
+
+Steps 3–4 come before 5, so `latest.json` never points at a missing file.
+
+- **Rollback:** overwrite `latest.json` with an earlier version (its file is still there).
+  The next export warm-starts from that version's layout state.
+- **Retention:** keep the last 10 graph versions (lifecycle rule on old objects); never delete the
+  version `latest.json` points at or the one before it (open tabs and chat answers may still
+  name it). Keep every layout state and manifest (small).
+
+### What a visit does
+1. The browser loads the site (static files from S3/CloudFront).
+2. It fetches `graph/v1/latest.json` (tiny, cached ≤ 60 s), then the versioned graph file it
+   names (cached forever at the CDN and in the browser).
+3. All layout, colours and communities are already in the file; the browser only draws.
+4. Chat questions go to the chat Lambda, which loads the graph named in `latest.json` and keeps
+   it in memory between requests until the pointer changes.
+
+### Local development
+Unchanged: export, `npm run data:sync`, dev server. In production `VITE_GRAPH_URL` points at
+`latest.json`, and `StaticFileSource` follows the pointer (small front-end change).
 
 # Tech Stack
 
@@ -21,7 +116,13 @@ TODO
    - Keep `--relayout` (fresh communities and fresh layout) for deliberate map redesigns only.
    - Persist `layout_state.json` between runs: the warm start depends on it.
    - See README TODO 11 and front_end_design.md, 3.3.
-2. Publish the graph artifact to S3/CloudFront: versioned immutable paths plus a `latest.json` pointer (contract part 2).
+2. Graph versioning and publishing (Architecture, "Graph versioning, storage and publishing"):
+   - version the clean job's parquet by `runId` with a manifest;
+   - run the graph export as a job triggered by a new silver run (Lambda container or Fargate);
+   - add `graphVersion` to the exporter (contract change: `src/export_web_graph.py`, `web/src/datasource/contract.ts`, both docs);
+   - publish to S3/CloudFront: versioned immutable paths plus a `latest.json` pointer (contract part 2);
+   - move `layout_state.json` to the private, versioned bucket;
+   - shared sample payload for the cross-language contract test.
 3. Time-range endpoint for the front-end time filter (README TODO 10, contract part 5).
 4. Chat endpoint and feedback endpoint to contract part 6 (requirements in 6.6). The front end's mock streams from stage 6 are the reference examples.
 
@@ -47,9 +148,17 @@ The front end never computes edges, communities or positions. If a feature needs
   implementation is `src/export_web_graph.py`; the front end's validator is the valibot schema in
   `web/src/datasource/contract.ts`.
 - **Delivery now:** one JSON file, fetched from `VITE_GRAPH_URL` (default `/data/graph.v1.json`).
-- **Delivery with the back end (proposed):** object storage behind a CDN.
-  - Each artifact is immutable at a versioned path, `graph/v1/<generatedAt>.json`, and is cached forever.
-  - A small pointer, `graph/v1/latest.json` = `{ "url", "generatedAt", "sha256" }`, has a short cache. The front end reads the pointer first.
+- **Delivery with the back end (proposed):** precomputed offline and served from S3 behind
+  CloudFront; nothing is computed when a visitor loads the site. Pipeline, storage layout and
+  publish steps: `docs/backend_deisgn.md`, "Graph versioning, storage and publishing".
+  - Each artifact is immutable at a versioned path, `graph/v1/<graphVersion>.json`, and is cached forever.
+  - A small pointer, `graph/v1/latest.json` = `{ "graphVersion", "url", "sha256" }`, has a short cache. The front end reads the pointer first.
+- **`graphVersion` (proposed, additive to v1):** `<generatedAt>-<sha8>`, e.g.
+  `2026-11-23T10:00:00Z-3fa91c2e`; `sha8` is the first 8 hex characters of the SHA-256 of the
+  canonical payload without `generatedAt` and `graphVersion`. The exporter writes it into the
+  payload; the same string names the file, the pointer, the layout state and the chat's
+  `graphVersion`, so front end and back end share one id. Identical data gives the same hash
+  and is not republished.
 - **HTTP:** GET only; `Content-Type: application/json`, UTF-8; gzip or brotli; CORS allows the
   front end's origin only.
 
@@ -66,6 +175,9 @@ The front end never computes edges, communities or positions. If a feature needs
 - **Size:** the full graph stays under ~5 MB gzip (0.45 MB today). Beyond that, tiered loading (part 5).
 
 ### 4. Versioning and the refresh cycle
+- **Two versions:** `schemaVersion` is the shape of the file; `graphVersion` (part 2) is one
+  build of the data. A shared sample payload (`docs/contract/graph.v1.sample.json`, proposed)
+  is validated by both test suites, so the two `schemaVersion` constants can't drift.
 - **`schemaVersion`:** any change to shape or meaning bumps it. The front end rejects versions it
   doesn't know, with a clear error. During a change, the back end publishes the old and new
   versions side by side until the front end has switched.
@@ -141,7 +253,7 @@ presses Send, never derived from the user's text.
 
 | Field | Source in the UI | Null when |
 |---|---|---|
-| `graphVersion` | `generatedAt` of the loaded graph | never |
+| `graphVersion` | `graphVersion` of the loaded graph (part 2; `generatedAt` until it lands) | never |
 | `selectedNode` | the artist whose details panel is open | no selection |
 | `island` | the island picked in the Islands list | none picked |
 | `filter` | link types shown and "linked at least N times" | filters off |

@@ -428,9 +428,17 @@ The front end never computes edges, communities or positions. If a feature needs
   implementation is `src/export_web_graph.py`; the front end's validator is the valibot schema in
   `web/src/datasource/contract.ts`.
 - **Delivery now:** one JSON file, fetched from `VITE_GRAPH_URL` (default `/data/graph.v1.json`).
-- **Delivery with the back end (proposed):** object storage behind a CDN.
-  - Each artifact is immutable at a versioned path, `graph/v1/<generatedAt>.json`, and is cached forever.
-  - A small pointer, `graph/v1/latest.json` = `{ "url", "generatedAt", "sha256" }`, has a short cache. The front end reads the pointer first.
+- **Delivery with the back end (proposed):** precomputed offline and served from S3 behind
+  CloudFront; nothing is computed when a visitor loads the site. Pipeline, storage layout and
+  publish steps: `docs/backend_deisgn.md`, "Graph versioning, storage and publishing".
+  - Each artifact is immutable at a versioned path, `graph/v1/<graphVersion>.json`, and is cached forever.
+  - A small pointer, `graph/v1/latest.json` = `{ "graphVersion", "url", "sha256" }`, has a short cache. The front end reads the pointer first.
+- **`graphVersion` (proposed, additive to v1):** `<generatedAt>-<sha8>`, e.g.
+  `2026-11-23T10:00:00Z-3fa91c2e`; `sha8` is the first 8 hex characters of the SHA-256 of the
+  canonical payload without `generatedAt` and `graphVersion`. The exporter writes it into the
+  payload; the same string names the file, the pointer, the layout state and the chat's
+  `graphVersion`, so front end and back end share one id. Identical data gives the same hash
+  and is not republished.
 - **HTTP:** GET only; `Content-Type: application/json`, UTF-8; gzip or brotli; CORS allows the
   front end's origin only.
 
@@ -447,6 +455,9 @@ The front end never computes edges, communities or positions. If a feature needs
 - **Size:** the full graph stays under ~5 MB gzip (0.45 MB today). Beyond that, tiered loading (part 5).
 
 ### 4. Versioning and the refresh cycle
+- **Two versions:** `schemaVersion` is the shape of the file; `graphVersion` (part 2) is one
+  build of the data. A shared sample payload (`docs/contract/graph.v1.sample.json`, proposed)
+  is validated by both test suites, so the two `schemaVersion` constants can't drift.
 - **`schemaVersion`:** any change to shape or meaning bumps it. The front end rejects versions it
   doesn't know, with a clear error. During a change, the back end publishes the old and new
   versions side by side until the front end has switched.
@@ -522,7 +533,7 @@ presses Send, never derived from the user's text.
 
 | Field | Source in the UI | Null when |
 |---|---|---|
-| `graphVersion` | `generatedAt` of the loaded graph | never |
+| `graphVersion` | `graphVersion` of the loaded graph (part 2; `generatedAt` until it lands) | never |
 | `selectedNode` | the artist whose details panel is open | no selection |
 | `island` | the island picked in the Islands list | none picked |
 | `filter` | link types shown and "linked at least N times" | filters off |
@@ -649,3 +660,4 @@ Suggested tools for the model (the back end's choice): `search_nodes`, `get_neig
 | 2026-11-22 | Stage 3 polish: dark/light themes (`GraphPalette` per theme, recoloured in place), legend, edge-type styling in selections, selection centred beside the details panel, zoom controls, loading skeleton. Community colouring beyond the top 10 skipped (user decision). E2E capped at 4 workers: at 8 the SwiftShader pages timed out on first load. |
 | 2026-11-22 | Stage 4: island list (doubles as the accessible island list), link-type and repeat filters (artists without a visible link hidden), and fewest-links path between two artists (BFS, direction ignored, filter-aware). Date filter waits for the back end. Stage 5 (scale) deferred until the scrapers grow the data (README TODO 12). |
 | 2026-11-23 | Chat API agreed (contract part 6): streamed POST (SSE), stateless (client sends history), context is a snapshot of the UI state (the LLM does all text interpretation), Markdown links with `node:`/`island:`/`path:` schemes, map moves only on click, tool events for debugging, thumbs up / down. Back end built by the project owner. |
+| 2026-11-23 | Graph versioning proposed: precomputed offline, never per visit; one `graphVersion` (`<generatedAt>-<sha8>`) shared by file name, `latest.json`, layout state, chat and UI; S3 + CloudFront storage (details in `docs/backend_deisgn.md`, Architecture). Front end to follow `latest.json` in production. |
