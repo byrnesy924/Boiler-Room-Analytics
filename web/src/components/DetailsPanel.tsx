@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { BrGraph } from '../graph/buildGraph';
 import { neighbourGroups, type NeighbourGroup } from '../graph/neighbours';
 
@@ -9,8 +9,8 @@ type Props = {
   nodeId: string;
   /** Community colour in the current theme. */
   colour: string;
-  /** The panel element, so the graph can centre selections in the area it leaves free. */
-  panelRef?: Ref<HTMLElement>;
+  /** Extra classes from the rail that positions the panel (GraphExplorer). */
+  className?: string;
   communityCount: number;
   /** Shown between the header and the neighbour lists (the path finder). */
   children?: ReactNode;
@@ -26,7 +26,7 @@ export function DetailsPanel({
   graph,
   nodeId,
   colour,
-  panelRef,
+  className = '',
   communityCount,
   onSelect,
   onClose,
@@ -43,9 +43,8 @@ export function DetailsPanel({
 
   return (
     <aside
-      ref={panelRef}
       aria-labelledby={headingId}
-      className="absolute top-3 right-3 bottom-3 flex w-80 flex-col overflow-hidden rounded-lg border border-border bg-surface/95 shadow-xl backdrop-blur max-sm:inset-x-3 max-sm:top-auto max-sm:h-[50dvh] max-sm:w-auto"
+      className={`flex w-80 flex-col overflow-hidden rounded-lg border border-border bg-surface/95 shadow-xl backdrop-blur ${className}`}
     >
       <div className="flex items-start justify-between gap-3 border-b border-border p-4">
         <div className="min-w-0 space-y-1">

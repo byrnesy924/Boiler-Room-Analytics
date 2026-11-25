@@ -50,6 +50,25 @@ export function shortestPath(
   return { nodes, edges };
 }
 
+/**
+ * A given walk (e.g. from a chat answer) as a path, if every consecutive pair shares a link
+ * that passes `filter`. Null otherwise: the caller falls back to `shortestPath` between its ends.
+ */
+export function pathThrough(
+  graph: BrGraph,
+  nodes: readonly string[],
+  filter: EdgeFilter = NO_FILTER,
+): ArtistPath | null {
+  if (nodes.length < 2 || nodes.some((n) => !graph.hasNode(n))) return null;
+  const edges = new Set<string>();
+  for (let i = 1; i < nodes.length; i++) {
+    const links = linksBetween(graph, nodes[i - 1] as string, nodes[i] as string, filter);
+    if (links.length === 0) return null;
+    for (const edge of links) edges.add(edge);
+  }
+  return { nodes: [...nodes], edges };
+}
+
 /** Every passing link between two artists, whichever way it points. */
 function linksBetween(graph: BrGraph, a: string, b: string, filter: EdgeFilter): string[] {
   return [...new Set([...graph.edges(a, b), ...graph.edges(b, a)])].filter((edge) =>

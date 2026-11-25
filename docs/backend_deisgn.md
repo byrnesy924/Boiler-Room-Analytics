@@ -129,7 +129,9 @@ Unchanged: export, `npm run data:sync`, dev server. In production `VITE_GRAPH_UR
 # Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
 together.** Status: parts 1–4 are in force today; the local exporter plays the back end.
-Part 5 (the API) is proposed for stages 5–7. Part 6 (chat) is agreed (2026-11-23), not yet built.
+Part 5 (the API) is proposed for stages 5–7. Part 6 (chat) is agreed (2026-11-23); the front
+end is built against recorded mock streams (`web/src/chat/mockStreams.ts`); the back end is not
+yet built.
 
 ### 1. Who owns what
 | Back end (Python, offline jobs) | Front end (`web/`, browser) |

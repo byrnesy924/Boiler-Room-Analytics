@@ -64,7 +64,7 @@ version of it), and only the `GraphSource` implementation changes.
 | 3 | Visual design | Tokens, light/dark theme, colour-blind-safe community palette, level-of-detail labels/edges, edge-type styling, loading skeleton | Done 2026-11-22 (leftovers in 3.5; palette beyond top 10 skipped) |
 | 4 | Filters and exploration | Filter by edge type / community / weight / date range (needs back-end support: see README TODO 10); community overview; "path between two artists" | Done 2026-11-22, except the date filter (README TODO 10) |
 | 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | Deferred until the new scrapers grow the data (README TODO 12) |
-| 6 | Chat UI (mocked) | Chat panel to contract part 6: streaming state machine, Markdown answers with clickable `node:`/`island:`/`path:` links, "Show on map" chips (the map moves only on click), thumbs up / down, debug tool panel; recorded mock streams | API agreed 2026-11-23 |
+| 6 | Chat UI (mocked) | Chat panel to contract part 6: streaming state machine, Markdown answers with clickable `node:`/`island:`/`path:` links, "Show on map" chips (the map moves only on click), thumbs up / down, debug tool panel; recorded mock streams | Done 2026-11-25 (mocked; see 6 below) |
 | 7 | Back-end integration | `ApiGraphSource`; chat against the real endpoint (built by the project owner to contract part 6.6) | |
 | 8 | Hosting and CI | S3 + CloudFront via IaC, CSP/security headers, cache policy, CI gates (typecheck, lint, test, build, bundle budget, axe) | |
 
@@ -406,10 +406,43 @@ All client-side on contract v1; no contract change.
   - Filters, the picked island and the path aren't in the URL yet (only `?node=`).
 - **Tests:** unit tests for filters, paths and both view modes; e2e for the island list, the filters (with axe) and the path (with axe).
 
+## Stage 6 in detail: chat UI (mocked)
+Built to contract part 6 against recorded streams; the real endpoint arrives in stage 7.
+- **Where:** "Ask the graph" button under the search box opens the chat in a right-hand rail it
+  shares with the details panel; the camera centres selections beside the whole rail. On phones
+  the rail is a bottom sheet showing one panel (chat wins). Closing the chat keeps the conversation.
+- **Code** (`web/src/chat/`, all pure except the hook):
+  - `sse.ts` SSE parser (the chat is a POST, so no `EventSource`); `events.ts` valibot schemas per
+    event, unknown types ignored, malformed known ones end the turn;
+  - `transport.ts` the `ChatTransport` seam (`fetch` to `VITE_CHAT_URL`, or the mock when unset)
+    and `streamChat` (HTTP errors, `Retry-After`, cut streams, abort);
+  - `state.ts` reducer: `pending → streaming → done | stopped | error`, retry in place;
+  - `request.ts` history (answered turns only, newest kept, 20 messages / 16,000 characters);
+  - `markdown.ts` parser for the contract's subset, rendered as React elements (no `innerHTML`,
+    no dependency); `links.ts` the `node:` / `island:` / `path:` / `https:` schemes;
+  - `mockStreams.ts` + `mockTransport.ts` (own 1.8 KB gzip chunk): recorded streams played in
+    byte chunks with delays; picked by keyword (`connect`/`path`, `island`, `fail`, `busy`,
+    `long`, else an artist answer). They are the back end's reference examples (6.6, item 13).
+  - UI: `components/chat/ChatPanel.tsx`, `ChatMarkdown.tsx`; `graph/paths.ts` `pathThrough`
+    draws a given path, falling back to the fewest-links path.
+- **Behaviour:** Enter sends, Shift+Enter new line, Escape stops an answer or closes the chat
+  (never clears the selection); Stop keeps the partial answer; follows the stream unless the user
+  scrolled up; progress and the finished answer (as plain text) go to a polite live region, not
+  every token. `focus` events with `kind: "nodes"` select the first artist (no multi-artist
+  highlight yet).
+- **Tests:** `chat.test.ts` (parser at every split point, events, stream errors, reducer, history,
+  Markdown, links, every recorded stream valid); `e2e/chat.spec.ts` (links and chips move the
+  map, path and island links, Stop, Escape, error + Retry, rate-limit countdown, debug tools,
+  axe).
+- **Known limit:** fitting a path never zooms out past the whole-map view (ratio 1), so with both
+  panels open a path spanning the whole map (only in the tiny test fixture) isn't fully framed.
+
 ## Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
 together.** Status: parts 1–4 are in force today; the local exporter plays the back end.
-Part 5 (the API) is proposed for stages 5–7. Part 6 (chat) is agreed (2026-11-23), not yet built.
+Part 5 (the API) is proposed for stages 5–7. Part 6 (chat) is agreed (2026-11-23); the front
+end is built against recorded mock streams (`web/src/chat/mockStreams.ts`); the back end is not
+yet built.
 
 ### 1. Who owns what
 | Back end (Python, offline jobs) | Front end (`web/`, browser) |
@@ -660,4 +693,5 @@ Suggested tools for the model (the back end's choice): `search_nodes`, `get_neig
 | 2026-11-22 | Stage 3 polish: dark/light themes (`GraphPalette` per theme, recoloured in place), legend, edge-type styling in selections, selection centred beside the details panel, zoom controls, loading skeleton. Community colouring beyond the top 10 skipped (user decision). E2E capped at 4 workers: at 8 the SwiftShader pages timed out on first load. |
 | 2026-11-22 | Stage 4: island list (doubles as the accessible island list), link-type and repeat filters (artists without a visible link hidden), and fewest-links path between two artists (BFS, direction ignored, filter-aware). Date filter waits for the back end. Stage 5 (scale) deferred until the scrapers grow the data (README TODO 12). |
 | 2026-11-23 | Chat API agreed (contract part 6): streamed POST (SSE), stateless (client sends history), context is a snapshot of the UI state (the LLM does all text interpretation), Markdown links with `node:`/`island:`/`path:` schemes, map moves only on click, tool events for debugging, thumbs up / down. Back end built by the project owner. |
+| 2026-11-25 | Stage 6: chat UI on recorded mock streams. Own Markdown-subset parser instead of react-markdown (~40 KB gzip, and everything beyond the subset would need sanitising). Chat shares a right rail with the details panel so camera centring covers both. Answer links use `aria-label` (visible text first): a hidden `sr-only` span made Chrome insert a stray space in the name. Graph chunk 58 KB gzip. |
 | 2026-11-23 | Graph versioning proposed: precomputed offline, never per visit; one `graphVersion` (`<generatedAt>-<sha8>`) shared by file name, `latest.json`, layout state, chat and UI; S3 + CloudFront storage (details in `docs/backend_deisgn.md`, Architecture). Front end to follow `latest.json` in production. |
