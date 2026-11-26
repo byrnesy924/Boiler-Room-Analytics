@@ -2,7 +2,11 @@
 Live document to be edited through development. Holds the goals, architcture, Tech stack, and implementation plan
 
 # Goals
-TODO
+- Serve the graph and the chat publicly at hobby cost: infrastructure under ~$5/month at low
+  traffic; LLM spend capped by a daily budget.
+- Learn data engineering and AWS by building it together, not by handing it off. The step-by-step
+  plan, with who does what, is in [backend_build_plan.md](backend_build_plan.md).
+- Everything as code: reproducible, reviewable, with a tested teardown path.
 
 
 # Architecture
@@ -37,11 +41,13 @@ scrapers ──► raw (bronze) ──► clean job (silver parquet, runId) ─�
 | Graph export | one silver `runId` + the layout state that `latest.json` points at | graph JSON, new layout state, graph manifest | `graphVersion` (below) |
 | Publish | the export's outputs | public graph file, then `latest.json` | same `graphVersion` |
 
-- **Trigger:** the export runs when a new silver run lands, e.g. an S3 event or a Step Functions
-  step after the clean job. It can also be run by hand (`--fresh-communities` every few months,
-  `--relayout` for a redesign).
-- **Compute:** about 5 s today; minutes at 10× size. A Lambda container image (python-igraph,
-  ≤ 15 min, up to 10 GB memory) fits; move to Fargate if it outgrows that.
+- **Trigger (to start):** run by hand or as a manual GitHub Actions workflow after the clean
+  job has uploaded a silver run (`--fresh-communities` every few months, `--relayout` for a
+  redesign). Refreshes are rare, so no event wiring is needed yet.
+- **Trigger (later, plan phase 6):** an S3 event on a new silver run starts the export.
+- **Compute:** about 5 s today; minutes at 10× size. A laptop or a GitHub Actions runner is
+  enough. Later, a Lambda container image (python-igraph, ≤ 15 min, up to 10 GB memory) fits;
+  Fargate if it outgrows that.
 - **Unchanged data is not republished:** if the new graph's content hash matches the current one,
   the export stops before publishing.
 - One silver run can produce several graphs (e.g. a later `--fresh-communities` run on the same
@@ -60,6 +66,7 @@ scrapers ──► raw (bronze) ──► clean job (silver parquet, runId) ─�
 
 ### Storage
 ```
+s3://<site-bucket>/index.html, assets/…                     the built web app (`npm run build`)
 s3://<public-bucket>/graph/v1/<graphVersion>.json          immutable; Cache-Control: public, max-age=31536000, immutable
 s3://<public-bucket>/graph/v1/latest.json                   {graphVersion, url, sha256}; Cache-Control: max-age=60
 s3://<private-bucket>/silver/cleaned_boiler_room_data/run=<runId>/data.parquet
@@ -67,8 +74,11 @@ s3://<private-bucket>/silver/cleaned_boiler_room_data/run=<runId>/_manifest.json
 s3://<private-bucket>/web-state/<graphVersion>/layout_state.json
 s3://<private-bucket>/web-state/<graphVersion>/manifest.json
 ```
+- **Site bucket:** kept separate from the graph bucket, so a site deploy (`s3 sync --delete`)
+  can never delete graph files.
 - **Public bucket:** no public access; served only through CloudFront (origin access control),
-  gzip/brotli, CORS for the site's origin.
+  gzip/brotli. The site, the graph and `/api/*` share one CloudFront distribution (one origin
+  for the browser), so no CORS headers are needed.
 - **Private bucket:** never served. S3 versioning on. The layout state is the one file that can't
   be rebuilt: losing it moves every island on the next export.
 - **Graph manifest** (`manifest.json`): `graphVersion`, `schemaVersion`, `sha256`, silver
@@ -87,9 +97,10 @@ Steps 3–4 come before 5, so `latest.json` never points at a missing file.
 
 - **Rollback:** overwrite `latest.json` with an earlier version (its file is still there).
   The next export warm-starts from that version's layout state.
-- **Retention:** keep the last 10 graph versions (lifecycle rule on old objects); never delete the
-  version `latest.json` points at or the one before it (open tabs and chat answers may still
-  name it). Keep every layout state and manifest (small).
+- **Retention:** keep the last 10 graph versions; never delete the version `latest.json` points
+  at or the one before it (open tabs and chat answers may still name it). Each version is its
+  own key, and S3 lifecycle rules work by age, not by "keep the newest N keys", so the publish
+  script deletes the old versions. Keep every layout state and manifest (small).
 
 ### What a visit does
 1. The browser loads the site (static files from S3/CloudFront).
@@ -103,11 +114,69 @@ Steps 3–4 come before 5, so `latest.json` never points at a missing file.
 Unchanged: export, `npm run data:sync`, dev server. In production `VITE_GRAPH_URL` points at
 `latest.json`, and `StaticFileSource` follows the pointer (small front-end change).
 
+## Cloud architecture (proposed, 2026-11-26)
+```
+                    ┌──────────── CloudFront: one distribution, one domain ─────────────┐
+ browser ─────────► │ /*            → S3 site bucket   (web app)                          │
+                    │ /graph/v1/*   → S3 public bucket (graph files, latest.json)          │
+                    │ /api/v1/*     → Lambda Function URL (chat, streamed, not cached)     │
+                    └─────────────────────────────────────────────────────────────────────┘
+ chat Lambda ─────► SSM Parameter Store (LLM key) · DynamoDB (rate limits, spend, feedback) · LLM API
+ laptop / GitHub Actions (OIDC role)
+   clean ─► silver run ─► S3 private bucket ─► export ─► publish ─► S3 public bucket + web-state/
+```
+
+## Cost principles
+Cost is a first-class requirement. Rules for every design choice:
+1. **No always-on resources.** Everything is pay-per-use and scales to ~$0 when idle.
+2. **Precompute static files rather than serve APIs.** CloudFront and S3 serve them cheaply,
+   mostly within the always-free tier. Only chat runs compute per request.
+3. **No database until a query needs one.** The graph (0.45 MB gzip) fits in a Lambda's memory;
+   silver data is parquet in S3. Add Postgres only when a concrete query can't be answered from
+   files.
+4. **Guardrails before resources:** a budget alarm exists before the first billable resource;
+   chat has per-client and global daily caps, plus a spend limit at the LLM provider.
+5. **Every resource is in IaC, tagged `project=boiler-room-analytics`, and can be destroyed.**
+
+| Not used (for now) | Idle cost | Why not | Revisit when |
+|---|---|---|---|
+| NAT gateway, VPC Lambdas | ~$32+/month per NAT | Nothing needs a private network | A private database exists |
+| RDS / Aurora Postgres | ~$12–45+/month | Files are enough at this size | Ad-hoc SQL over many runs is needed |
+| API Gateway | per request | HTTP APIs don't stream; Function URLs are free | Need usage plans or API keys |
+| AWS WAF | $5+/month | DynamoDB rate limits cover it (check CloudFront's flat-rate Free plan) | Abuse that the caps don't stop |
+| Secrets Manager | $0.40/secret/month | SSM SecureString (standard tier) is free | Need automatic rotation |
+| Step Functions, ECR | small | One manual job doesn't need orchestration | Phase 6 automation |
+| Neptune, OpenSearch / vector DB | $$ | In-memory graph tools answer the chat's questions | Graph grows far beyond memory |
+
 # Tech Stack
+| Concern | Choice | Notes |
+|---|---|---|
+| Infrastructure as code | Terraform (recommended; decide in plan phase 0) | S3 backend with native lockfile (no DynamoDB lock table) |
+| Identity | IAM Identity Center (SSO) for people; GitHub OIDC role for CI | No long-lived access keys anywhere |
+| Storage | S3: site, public (graph), private (silver, web-state, versioned) | Block public access on all |
+| CDN | CloudFront with origin access control | One distribution for site, graph and API |
+| Batch jobs | Python via `uv`, run locally or in GitHub Actions | Lambda container later (phase 6) |
+| Chat compute | Lambda with a Function URL and response streaming | Language decided in plan phase 4 (TypeScript recommended) |
+| Chat state | DynamoDB on-demand, TTL | Rate limits, daily spend, feedback |
+| Secrets | SSM Parameter Store SecureString | Value set by hand, never in Terraform state |
+| Monitoring | CloudWatch logs (14-day retention), alarms, SNS email; AWS Budgets | |
+| Local AWS testing | `moto` | No real AWS in unit tests |
 
 
 # Implementation plan / approach
 - Make sure back end matches the contract created by the front end in [front_end_design.md](front_end_design.md); see the contract below.
+- Built together, phase by phase, in the order that keeps cost lowest. The detailed plan, with
+  roles, concepts, checks and costs per step: [backend_build_plan.md](backend_build_plan.md).
+
+| Phase | What | Monthly cost |
+|---|---|---|
+| 0 | Account, guardrails, IaC bootstrap | $0 |
+| 1 | Local pipeline changes (graphVersion, silver runs, publish script), no AWS | $0 |
+| 2 | Storage and static hosting (S3, CloudFront) | ~$0–1 |
+| 3 | Publishing from GitHub Actions (OIDC), rollback, retention | ~$0 |
+| 4 | Chat backend (Lambda streaming, DynamoDB limits, SSM key) | ~$0–2 + LLM tokens (capped) |
+| 5 | Observability and cost review | ~$0 |
+| 6 | Later: precomputed time-filter and tiered files, automated triggers | small |
 
 # TODO
 1. **Periodic fresh community detection.**
@@ -116,15 +185,28 @@ Unchanged: export, `npm run data:sync`, dev server. In production `VITE_GRAPH_UR
    - Keep `--relayout` (fresh communities and fresh layout) for deliberate map redesigns only.
    - Persist `layout_state.json` between runs: the warm start depends on it.
    - See README TODO 11 and front_end_design.md, 3.3.
-2. Graph versioning and publishing (Architecture, "Graph versioning, storage and publishing"):
-   - version the clean job's parquet by `runId` with a manifest;
-   - run the graph export as a job triggered by a new silver run (Lambda container or Fargate);
+2. **Cloud guardrails (plan phase 0):** secure the account (root MFA, SSO user), budget alerts,
+   choose Terraform or CDK, bootstrap the IaC state bucket, practise a plan/apply/destroy.
+3. **Graph versioning and publishing, local part (plan phase 1):**
    - add `graphVersion` to the exporter (contract change: `src/export_web_graph.py`, `web/src/datasource/contract.ts`, both docs);
-   - publish to S3/CloudFront: versioned immutable paths plus a `latest.json` pointer (contract part 2);
-   - move `layout_state.json` to the private, versioned bucket;
-   - shared sample payload for the cross-language contract test.
-3. Time-range endpoint for the front-end time filter (README TODO 10, contract part 5).
-4. Chat endpoint and feedback endpoint to contract part 6 (requirements in 6.6). The front end's mock streams from stage 6 are the reference examples.
+   - shared sample payload for the cross-language contract test;
+   - version the clean job's parquet by `runId` with a manifest;
+   - `publish` script (validate, upload, hash check, pointer, skip if unchanged, rollback, retention), tested with `moto`;
+   - `StaticFileSource` follows `latest.json`.
+4. **Storage and hosting (plan phase 2):** private versioned bucket (back up
+   `layout_state.json` on day one), site and public buckets, one CloudFront distribution with OAC,
+   cache headers checked with `curl`.
+5. **Publishing automation (plan phase 3):** GitHub OIDC role with least privilege, a manual
+   publish workflow and a site deploy workflow, a rehearsed rollback.
+6. **Chat endpoint and feedback endpoint (plan phase 4)** to contract part 6 (requirements in
+   6.6). The front end's mock streams from stage 6 are the reference examples. Decide the
+   language first (TypeScript recommended for native streaming and shared validators).
+7. **Observability and cost (plan phase 5):** log retention, alarms with email, cost allocation
+   tag, monthly cost review.
+8. **Time filter (plan phase 6; README TODO 10, contract part 5):** precompute static files
+   first; add a live `GET /graph?from&to` endpoint only if arbitrary ranges are needed.
+9. **Automated export trigger (plan phase 6):** S3 event on a new silver run → Lambda container,
+   once refreshes are frequent.
 
 # Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
