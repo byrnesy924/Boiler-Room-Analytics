@@ -1,0 +1,17 @@
+{
+  "$comment": "Single source for the site's security headers: read by infra/web (CloudFront response headers policy) and by vite.config.ts (vite preview, which the CSP e2e test runs against). connect-src gets the chat API origin appended in Terraform once it exists (stage 7).",
+  "contentSecurityPolicy": {
+    "default-src": ["'self'"],
+    "script-src": ["'self'"],
+    "style-src": ["'self'"],
+    "img-src": ["'self'", "data:"],
+    "font-src": ["'self'"],
+    "connect-src": ["'self'"],
+    "object-src": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'none'"]
+  },
+  "referrerPolicy": "strict-origin-when-cross-origin",
+  "permissionsPolicy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+}

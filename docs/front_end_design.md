@@ -66,7 +66,7 @@ version of it), and only the `GraphSource` implementation changes.
 | 5 | Scale | Tiered loading (overview of top nodes + per-community chunks on zoom), compact columnar/binary contract v2, perf overlay, cosmos.gl spike if needed | Deferred until the new scrapers grow the data (README TODO 12) |
 | 6 | Chat UI (mocked) | Chat panel to contract part 6: streaming state machine, Markdown answers with clickable `node:`/`island:`/`path:` links, "Show on map" chips (the map moves only on click), thumbs up / down, debug tool panel; recorded mock streams | Done 2026-11-25 (mocked; see 6 below) |
 | 7 | Back-end integration | `ApiGraphSource`; chat against the real endpoint (built by the project owner to contract part 6.6) | |
-| 8 | Hosting and CI | S3 + CloudFront via IaC, CSP/security headers, cache policy, CI gates (typecheck, lint, test, build, bundle budget, axe) | |
+| 8 | Hosting and CI | S3 + CloudFront via IaC, CSP/security headers, cache policy, CI gates (typecheck, lint, test, build, bundle budget, axe) | In progress 2026-11-26: Terraform, CI and deploy scripts written and checked locally; AWS apply pending (see 8 below) |
 
 Stages 2–4 depend only on the contract, so they can go ahead while the back end is still
 changing. Stage 5 changes the contract (v2), so agree it with the data-engineering work first.
@@ -437,6 +437,46 @@ Built to contract part 6 against recorded streams; the real endpoint arrives in 
 - **Known limit:** fitting a path never zooms out past the whole-map view (ratio 1), so with both
   panels open a path spanning the whole map (only in the tiny test fixture) isn't fully framed.
 
+## Stage 8 in detail: hosting and CI
+**Decisions (2026-11-26):** Terraform (also for the data platform later); London (`eu-west-2`);
+CloudFront default address until a domain is bought (`domain_name` variable; a `.co.uk` is the
+placeholder); GitHub Actions deploys `main` through an OIDC role (no stored AWS keys).
+
+- **`infra/bootstrap/`**: the S3 bucket for Terraform state (versioned, encrypted, private).
+  Local state; applied once.
+- **`infra/web/`** (state in the bootstrap bucket, `use_lockfile` locking):
+  - private S3 bucket readable only by the distribution (origin access control, bucket policy
+    on `AWS:SourceArn`); CloudFront with HTTPS redirect, HTTP/2+3, gzip/brotli, `PriceClass_100`;
+  - response headers policy: CSP, HSTS (2 years, no preload until a real domain), nosniff,
+    `X-Frame-Options: DENY`, referrer and permissions policies;
+  - optional custom domain (ACM certificate in us-east-1, DNS validation, Route 53 aliases);
+  - GitHub OIDC provider and the deploy role: only `repo:…:environment:production`; may write
+    site files and invalidate, explicitly denied `data/*` and `graph/*`;
+  - account-wide monthly budget ($5) with email alerts at 80% actual / 100% forecast.
+- **Security headers** have one source, `web/security/headers.json`: Terraform builds the CSP from
+  it, and `vite preview` sends the same headers. `e2e/production.spec.ts` (Playwright project
+  `production`) loads the production build under them and fails on any CSP violation.
+- **Cache policy:** `assets/*` (hashed) `immutable`, one year; `index.html` `no-cache` and
+  invalidated on deploy; `data/graph.v1.json` 5 minutes. Deploy uploads assets first and
+  `index.html` last, and never deletes old assets (open tabs may still load them).
+- **Graph data (interim):** `npm run publish:data` uploads `public/data/graph.v1.json` with your
+  own credentials. Replaced by the back end's versioned publishing (backend design, TODO 2).
+- **CI** (`.github/workflows/web.yml`): typecheck, lint, format check, unit tests, build, bundle
+  budget (`npm run budget`: entry ≤ 100 KB, any chunk ≤ 80 KB, CSS ≤ 15 KB, all JS ≤ 180 KB gzip),
+  Playwright with axe on Chromium (Edge locally). Pushes to `main` then deploy the tested `dist`.
+
+**Runbook**
+1. Bootstrap: `terraform -chdir=infra/bootstrap init`, `plan`, `apply`.
+2. Web: copy `backend.hcl.example` → `backend.hcl` (bucket from step 1) and
+   `terraform.tfvars.example` → `terraform.tfvars`; `terraform -chdir=infra/web init
+   -backend-config=backend.hcl`, then `plan -out=web.tfplan` and `apply web.tfplan`.
+3. GitHub: environment `production` with variables `SITE_BUCKET`, `DISTRIBUTION_ID`,
+   `DEPLOY_ROLE_ARN`, `SITE_URL` (from `terraform -chdir=infra/web output`).
+4. Data: `npm run data:sync`, then `npm run publish:data` (needs `SITE_BUCKET`, `DISTRIBUTION_ID`).
+5. Deploy: push to `main`, or locally `npm run build` then `npm run deploy`.
+6. Teardown: `terraform -chdir=infra/web destroy` (empties the site bucket); the bootstrap
+   bucket is protected by `prevent_destroy` (see its file header).
+
 ## Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
 together.** Status: parts 1–4 are in force today; the local exporter plays the back end.
@@ -694,4 +734,5 @@ Suggested tools for the model (the back end's choice): `search_nodes`, `get_neig
 | 2026-11-22 | Stage 4: island list (doubles as the accessible island list), link-type and repeat filters (artists without a visible link hidden), and fewest-links path between two artists (BFS, direction ignored, filter-aware). Date filter waits for the back end. Stage 5 (scale) deferred until the scrapers grow the data (README TODO 12). |
 | 2026-11-23 | Chat API agreed (contract part 6): streamed POST (SSE), stateless (client sends history), context is a snapshot of the UI state (the LLM does all text interpretation), Markdown links with `node:`/`island:`/`path:` schemes, map moves only on click, tool events for debugging, thumbs up / down. Back end built by the project owner. |
 | 2026-11-25 | Stage 6: chat UI on recorded mock streams. Own Markdown-subset parser instead of react-markdown (~40 KB gzip, and everything beyond the subset would need sanitising). Chat shares a right rail with the details panel so camera centring covers both. Answer links use `aria-label` (visible text first): a hidden `sr-only` span made Chrome insert a stray space in the name. Graph chunk 58 KB gzip. |
+| 2026-11-26 | Stage 8: Terraform in `eu-west-2`, CloudFront default domain for now, OIDC deploys from GitHub Actions on `main`. CSP `script-src 'self'; style-src 'self'` holds for the production build (tested). Budgets enforced in CI. `npm run e2e` now builds first (the production project serves `dist`). |
 | 2026-11-23 | Graph versioning proposed: precomputed offline, never per visit; one `graphVersion` (`<generatedAt>-<sha8>`) shared by file name, `latest.json`, layout state, chat and UI; S3 + CloudFront storage (details in `docs/backend_deisgn.md`, Architecture). Front end to follow `latest.json` in production. |

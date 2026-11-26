@@ -15,8 +15,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "e2e": "playwright test",
-    "data:sync": "node scripts/sync-data.mjs"
+    "e2e": "npm run build && playwright test",
+    "data:sync": "node scripts/sync-data.mjs",
+    "budget": "node scripts/check-budget.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "publish:data": "node scripts/publish-data.mjs"
   },
   "dependencies": {
     "graphology": "^0.26.0",
