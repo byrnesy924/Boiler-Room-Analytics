@@ -177,3 +177,11 @@ web/public/data/
 !web/src/lib/
 web/test-results/
 web/playwright-report/
+
+# Terraform (infra/). The provider lock file (.terraform.lock.hcl) IS committed.
+infra/**/.terraform/
+*.tfstate
+*.tfstate.*
+infra/**/terraform.tfvars
+infra/**/backend.hcl
+infra/**/*.tfplan
