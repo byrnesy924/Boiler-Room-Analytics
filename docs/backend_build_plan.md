@@ -38,6 +38,9 @@ handing it off. Live document: tick steps off and add notes as we go.
 ## Phase 0: Account and guardrails ($0)
 **Goal:** a secure AWS account that can't surprise you with a bill, and a working IaC setup.
 
+**Progress:** 0.1–0.6 done 2026-11-29 (state bucket applied; bootstrap state migrated to S3). Account predates 2025 (legacy free tier: the
+always-free offers apply; 12-month offers have expired).
+
 **Concepts:** root user · IAM (users, roles, policies) · IAM Identity Center (SSO) · regions ·
 AWS Budgets · tags · infrastructure as code (IaC) · Terraform state and locking.
 
@@ -48,8 +51,8 @@ AWS Budgets · tags · infrastructure as code (IaC) · Terraform state and locki
 | 0.3 | Enable IAM Identity Center; create your admin user with MFA; `aws configure sso`; verify with `aws sts get-caller-identity`. | [You], agent walks through SSO vs IAM users |
 | 0.4 | AWS Budgets: email alerts at $5 actual and $10 forecast. Turn on free-tier usage alerts and Cost Explorer. | [You] |
 | 0.5 | Decide the IaC tool: Terraform (recommended: plain HCL (Terraform's config language), readable plans, transferable skill) or CDK. Record the decision below. | [Together] |
-| 0.6 | Install Terraform; agent drafts `infra/bootstrap/` (state bucket: versioned, public access blocked, encrypted) and `infra/prod/` with the S3 backend (`use_lockfile = true`) and provider `default_tags { project = "boiler-room-analytics" }`. | [Agent] drafts, [You] apply |
-| 0.7 | Practice run: create a throwaway resource (e.g. an empty SSM parameter), read the plan, apply, change it, `destroy` it. | [Together] |
+| 0.6 | Apply `infra/bootstrap/` (state bucket: versioned, public access blocked, encrypted, `prevent_destroy`; drafted 2026-11-26). Then migrate the bootstrap's own local state into the bucket (`init -migrate-state`). Later stacks (`infra/web/`, then chat and data) use the S3 backend with `use_lockfile = true` and `default_tags`. | [Together] review, [You] apply |
+| 0.7 | Practice run: create a throwaway resource (e.g. an empty SSM parameter), read the plan, apply, change it, `destroy` it. Then bring the two console-made budgets (0.4) under Terraform with `import` blocks, replacing the duplicate in `infra/web/budget.tf`. | [Together] |
 
 **Check:** `get-caller-identity` shows your SSO role, not root; the budget appears in Billing;
 `terraform state list` works against the S3 backend.
@@ -132,7 +135,7 @@ conditional and atomic updates) · SSM SecureString and KMS · CloudFront origin
 
 | # | Step | Who |
 |---|---|---|
-| 4.1 | Decide the language. TypeScript on Node.js: native Lambda streaming, reuses the valibot contract and event validator from `web/`. Python: needs the Lambda Web Adapter (FastAPI); stays in your main language. Check current runtime support at the time. Record below. | [Together] |
+| 4.1 | Language: **Python** (decided). Agree the streaming setup from your previous implementation. The front end's event validator is TypeScript, so contract-test the Python stream by running the recorded mock streams and the deployed output through it (or port it to a Python test). | [Together] |
 | 4.2 | Chat core, built and tested locally first: request validation (6.6 #6, #8), graph loaded into memory from `latest.json`, tools (`search_nodes`, `get_neighbours`, `shortest_path`, `community_summary`), LLM loop, stream writer that holds back unfinished links and drops unknown ids (6.6 #3). Tested against the front end's recorded mock streams. | [Agent] writes, [You] write the tool for one of the four, [Together] review prompts |
 | 4.3 | DynamoDB table design: one table, keys `rate#<clientHash>#<minute>`, `spend#<yyyy-mm-dd>`, `feedback#<messageId>`; TTL on rate rows. Walk through an atomic `ADD` with a condition, and why the client IP is hashed. | [Together] design, [Agent] drafts Terraform, [You] apply |
 | 4.4 | Put the LLM key in SSM yourself: `aws ssm put-parameter --type SecureString`. Terraform only references the name, so the value never lands in state. | [You] |
@@ -187,12 +190,19 @@ the buckets, destroy. SSM parameter values set by hand are deleted by hand.
 ## Decisions
 | Decision | Options | Recommendation | Status |
 |---|---|---|---|
-| IaC tool (0.5) | Terraform, CDK | Terraform | open |
-| Home region (0.2) | — | nearest region | open |
-| Chat language (4.1) | TypeScript, Python + Web Adapter | TypeScript | open |
+| IaC tool (0.5) | Terraform, CDK | Terraform | **decided 2026-11-26: Terraform** |
+| Home region (0.2) | `eu-west-2`, `us-east-1` | nearest region | **decided 2026-11-29: `eu-west-2` (London)**; a `us-east-1` provider alias for the CloudFront ACM certificate and billing alarms |
+| Chat language (4.1) | TypeScript, Python + Web Adapter | TypeScript | **decided 2026-11-26: Python** (owner has shipped Lambda response streaming in Python before) |
 | Custom domain (2.7) | yes, no | later | open |
 
 ## Learning log
 One entry per phase, in your own words: what we built, why, and one thing that surprised you.
 
 - Phase 0:
+  - Security: root access is break glass only, configured an IAM user for the project.
+  - Budgets: only alert, never spend. 
+  - Terraform interacts with the AWS by allowing code to create, import, update, or destroy, etc. AWS resources
+  - A .tf file holds the desired state for the AWS infrastructure. Using terraform plan shows the changes (creates, imports, edits, destroy, replace)
+    - The state lives in S3, and is versioned, so its not tied to a machine.
+  - running terraform apply applies the changes in the plan to the infrastructure
+  - replace is the most risky operation - look for those in the plan and stop if any are undesirable.

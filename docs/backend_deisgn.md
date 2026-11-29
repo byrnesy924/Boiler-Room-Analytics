@@ -151,12 +151,12 @@ Cost is a first-class requirement. Rules for every design choice:
 # Tech Stack
 | Concern | Choice | Notes |
 |---|---|---|
-| Infrastructure as code | Terraform (recommended; decide in plan phase 0) | S3 backend with native lockfile (no DynamoDB lock table) |
+| Infrastructure as code | Terraform (decided 2026-11-26) | S3 backend with native lockfile (no DynamoDB lock table) |
 | Identity | IAM Identity Center (SSO) for people; GitHub OIDC role for CI | No long-lived access keys anywhere |
 | Storage | S3: site, public (graph), private (silver, web-state, versioned) | Block public access on all |
 | CDN | CloudFront with origin access control | One distribution for site, graph and API |
 | Batch jobs | Python via `uv`, run locally or in GitHub Actions | Lambda container later (phase 6) |
-| Chat compute | Lambda with a Function URL and response streaming | Language decided in plan phase 4 (TypeScript recommended) |
+| Chat compute | Lambda with a Function URL and response streaming | Python (decided 2026-11-26) |
 | Chat state | DynamoDB on-demand, TTL | Rate limits, daily spend, feedback |
 | Secrets | SSM Parameter Store SecureString | Value set by hand, never in Terraform state |
 | Monitoring | CloudWatch logs (14-day retention), alarms, SNS email; AWS Budgets | |
@@ -199,8 +199,8 @@ Cost is a first-class requirement. Rules for every design choice:
 5. **Publishing automation (plan phase 3):** GitHub OIDC role with least privilege, a manual
    publish workflow and a site deploy workflow, a rehearsed rollback.
 6. **Chat endpoint and feedback endpoint (plan phase 4)** to contract part 6 (requirements in
-   6.6). The front end's mock streams from stage 6 are the reference examples. Decide the
-   language first (TypeScript recommended for native streaming and shared validators).
+   6.6). The front end's mock streams from stage 6 are the reference examples. Python Lambda with
+   response streaming (decided 2026-11-26).
 7. **Observability and cost (plan phase 5):** log retention, alarms with email, cost allocation
    tag, monthly cost review.
 8. **Time filter (plan phase 6; README TODO 10, contract part 5):** precompute static files
