@@ -93,6 +93,7 @@ side is a contract change: bump `schemaVersion` and update this section.**
 ```jsonc
 {
   "schemaVersion": 1,
+  "graphVersion": "20261120T120000Z-3fa91c2e", // build id: compact UTC time + 8 hex of the content hash (contract part 2); optional when reading
   "generatedAt": "2026-11-20T12:00:00Z",      // ISO UTC
   "source": "cleaned_boiler_room_data.parquet", // provenance, free text
   "stats": { "nodes": 0, "edges": 0, "communities": 0 },
@@ -506,12 +507,14 @@ The front end never computes edges, communities or positions. If a feature needs
   publish steps: `docs/backend_deisgn.md`, "Graph versioning, storage and publishing".
   - Each artifact is immutable at a versioned path, `graph/v1/<graphVersion>.json`, and is cached forever.
   - A small pointer, `graph/v1/latest.json` = `{ "graphVersion", "url", "sha256" }`, has a short cache. The front end reads the pointer first.
-- **`graphVersion` (proposed, additive to v1):** `<generatedAt>-<sha8>`, e.g.
-  `2026-11-23T10:00:00Z-3fa91c2e`; `sha8` is the first 8 hex characters of the SHA-256 of the
-  canonical payload without `generatedAt` and `graphVersion`. The exporter writes it into the
-  payload; the same string names the file, the pointer, the layout state and the chat's
-  `graphVersion`, so front end and back end share one id. Identical data gives the same hash
-  and is not republished.
+- **`graphVersion` (in force 2026-11-29, additive to v1):** `<UTC time, compact ISO>-<sha8>`,
+  e.g. `20261123T100000Z-3fa91c2e` (no colons: it is also a file and folder name). `sha8` is
+  the first 8 hex characters of the SHA-256 of the canonical payload without `generatedAt` and
+  `graphVersion`. The exporter writes it into the payload; the same string names the file, the
+  pointer, the layout state and the chat's `graphVersion`, so front end and back end share one
+  id. Identical data gives the same hash and is not republished.
+  - Tolerant reader: the front end accepts files without it (exported earlier) and uses
+    `generatedAt` instead. Required from schema v2.
 - **HTTP:** GET only; `Content-Type: application/json`, UTF-8; gzip or brotli; CORS allows the
   front end's origin only.
 
@@ -529,8 +532,10 @@ The front end never computes edges, communities or positions. If a feature needs
 
 ### 4. Versioning and the refresh cycle
 - **Two versions:** `schemaVersion` is the shape of the file; `graphVersion` (part 2) is one
-  build of the data. A shared sample payload (`docs/contract/graph.v1.sample.json`, proposed)
-  is validated by both test suites, so the two `schemaVersion` constants can't drift.
+  build of the data. A shared sample payload (`docs/contract/graph.v1.sample.json`, in force
+  2026-11-29) is a golden file: the exporter's tests check their output equals it, and the
+  front end's tests check it validates. So the two `schemaVersion` constants and edge types
+  can't drift. Regenerate it deliberately (`UPDATE_CONTRACT_SAMPLE=1`) and review the diff.
 - **`schemaVersion`:** any change to shape or meaning bumps it. The front end rejects versions it
   doesn't know, with a clear error. During a change, the back end publishes the old and new
   versions side by side until the front end has switched.
@@ -593,7 +598,7 @@ The front end owns rendering and never interprets the user's text: all reading c
     { "role": "user", "content": "And only through b2b sets?" }
   ],
   "context": {                      // the UI state at send time; every field nullable
-    "graphVersion": "2026-11-22T10:00:00Z",
+    "graphVersion": "20261122T100000Z-3fa91c2e",
     "selectedNode": "Ben UFO",
     "island": 39,
     "filter": { "types": ["b2b"], "minWeight": 1 },
@@ -606,7 +611,7 @@ presses Send, never derived from the user's text.
 
 | Field | Source in the UI | Null when |
 |---|---|---|
-| `graphVersion` | `graphVersion` of the loaded graph (part 2; `generatedAt` until it lands) | never |
+| `graphVersion` | `graphVersion` of the loaded graph (part 2; `generatedAt` for files exported before it) | never |
 | `selectedNode` | the artist whose details panel is open | no selection |
 | `island` | the island picked in the Islands list | none picked |
 | `filter` | link types shown and "linked at least N times" | filters off |

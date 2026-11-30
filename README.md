@@ -145,3 +145,6 @@ See [docs/graph_schema.md](docs/graph_schema.md) for how these affect the graph.
 12. **Non-400 `SpotifyException` left `test_search` unbound:** now logged and returns `None`.
 13. **`DiscogsTrackID` was misnamed:** renamed `DiscogsGenres`.
 
+### Skills
+- AWS and Cloud Architecture, security, IAM
+- Terraform, IaC

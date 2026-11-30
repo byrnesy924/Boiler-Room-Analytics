@@ -139,7 +139,7 @@ export default function GraphExplorer({ payload, theme }: Props) {
   // A snapshot of the view when the user presses Send (contract 6.1): never read from their text.
   const getContext = useCallback(
     (): ChatContext => ({
-      graphVersion: payload.generatedAt, // until graphVersion lands in the payload (contract 2)
+      graphVersion: payload.graphVersion,
       selectedNode: selectedId,
       island,
       filter: filtersOn ? { types: [...filter.types], minWeight: filter.minWeight } : null,
@@ -148,7 +148,7 @@ export default function GraphExplorer({ payload, theme }: Props) {
           ? { from: selectedId, to: pathTarget, nodes: path.nodes.slice(0, 50) }
           : null,
     }),
-    [payload.generatedAt, selectedId, island, filtersOn, filter, path, pathTarget],
+    [payload.graphVersion, selectedId, island, filtersOn, filter, path, pathTarget],
   );
   const chat = useChat(getContext);
   const answering = chat.state.turns.some(
@@ -257,7 +257,7 @@ export default function GraphExplorer({ payload, theme }: Props) {
             <ChatPanel
               chat={chat}
               map={map}
-              graphVersion={payload.generatedAt}
+              graphVersion={payload.graphVersion}
               debug={DEBUG}
               mocked={CHAT_URL === null}
               inputRef={chatInputRef}

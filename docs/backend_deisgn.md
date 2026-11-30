@@ -11,6 +11,28 @@ Live document to be edited through development. Holds the goals, architcture, Te
 
 # Architecture
 
+## Data layers (medallion)
+Stage-by-stage map of commands, code and files, with a mind map: [pipeline_map.md](pipeline_map.md).
+
+| Layer | What | Here | Where |
+|---|---|---|---|
+| **Bronze** (= raw) | Exactly what each source returned, never edited | Scraped HTML and per-run parsed rows (`docs/web_scraper_design.md`); today `data/raw/`. Later also the raw Discogs/Spotify responses | `s3://<private-bucket>/bronze/`, kept forever |
+| **Silver** | Cleaned, typed, deduplicated facts, reusable by every product | `clean_data` output as immutable runs (`src/silver.py`); later a genres table built from the API responses in bronze | `s3://<private-bucket>/silver/` |
+| **Gold** | A product for one consumer: opinionated, rebuildable from silver | The web graph: edges, communities, layout → `graph/v1/<graphVersion>.json`, plus its layout state | public bucket `graph/`, private `web-state/` |
+
+- Nothing is enriched in bronze, so a cleaning bug can always be fixed by re-running from it.
+- Communities and layout are modelling choices, so they live in gold. One silver run can give
+  several graphs (`--fresh-communities`, `--relayout`).
+- The silver `runId` is recorded in the graph manifest, never in the graph payload: otherwise
+  re-cleaning identical data would change `graphVersion` and republish an identical graph.
+- Keep small objects (HTML pages) in S3 Standard: Infrequent Access bills each object as at
+  least 128 KB.
+- **The chat mirrors the rendered graph by construction:** it loads the same immutable file,
+  by the same `graphVersion`, through one Python reader (`src/graph_contract.py`: parse plus
+  invariant checks) that the publish step also uses as its gate. Any extra data the chat needs
+  (genres, dates, track names) is built in the same export run under the same `graphVersion`,
+  never read from silver directly, so its artist ids always match the map's.
+
 ## Graph versioning, storage and publishing (proposed, 2026-11-23)
 The web graph is **precomputed offline**, never built when someone opens the site. A visitor's
 browser downloads a finished, cached JSON file from the CDN; no compute runs per visit. The only
@@ -55,10 +77,14 @@ scrapers ──► raw (bronze) ──► clean job (silver parquet, runId) ─�
   records which silver `runId` it came from.
 
 ### The graph version
-`graphVersion = <generatedAt>-<sha8>`, e.g. `2026-11-23T10:00:00Z-3fa91c2e`.
-- `generatedAt`: UTC time of the export (sorts by time, readable).
+`graphVersion = <UTC time, compact ISO>-<sha8>`, e.g. `20261123T100000Z-3fa91c2e` (in force
+since 2026-11-29; `content_hash` and `graph_version` in `src/export_web_graph.py`).
+- Time part: the export's `generatedAt` in compact ISO (`YYYYMMDDTHHMMSSZ`, like the silver
+  `runId`). No colons, so the id is safe as a file and folder name on every OS; sorts by time.
 - `sha8`: first 8 hex characters of the SHA-256 of the canonical payload (sorted keys, no
-  whitespace) with `generatedAt` and `graphVersion` left out. The same data gives the same hash.
+  whitespace, UTF-8) with `generatedAt` and `graphVersion` left out. The same data gives the same hash.
+- Not to be confused with the `sha256` in `latest.json` and the manifest: that one hashes the
+  exact file bytes (did the upload arrive intact?); `sha8` hashes the data (is this new data?).
 - Written by the exporter into the payload (contract part 2) and used unchanged as the file
   name, in `latest.json`, as the layout-state folder, in chat (`context.graphVersion`,
   `meta.graphVersion`) and in the UI. One id on both sides.
@@ -207,6 +233,11 @@ Cost is a first-class requirement. Rules for every design choice:
    first; add a live `GET /graph?from&to` endpoint only if arbitrary ranges are needed.
 9. **Automated export trigger (plan phase 6):** S3 event on a new silver run → Lambda container,
    once refreshes are frequent.
+10. **Remove duplicate sets in silver** on (DJ, date, platform). Found 2026-11-29: the Loods set
+    of 2018-09-15 appears twice (11 duplicate `(DJ, Date, Number)` rows), inflating its edge
+    weights. `platform` (the source site) doesn't exist yet; it arrives with multiple scrapers
+    (`docs/web_scraper_design.md`, stage 6, cross-site deduplication). Until then the silver
+    `duplicate_tracks` check warns and lists the affected sets.
 
 # Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both
@@ -237,12 +268,14 @@ The front end never computes edges, communities or positions. If a feature needs
   publish steps: `docs/backend_deisgn.md`, "Graph versioning, storage and publishing".
   - Each artifact is immutable at a versioned path, `graph/v1/<graphVersion>.json`, and is cached forever.
   - A small pointer, `graph/v1/latest.json` = `{ "graphVersion", "url", "sha256" }`, has a short cache. The front end reads the pointer first.
-- **`graphVersion` (proposed, additive to v1):** `<generatedAt>-<sha8>`, e.g.
-  `2026-11-23T10:00:00Z-3fa91c2e`; `sha8` is the first 8 hex characters of the SHA-256 of the
-  canonical payload without `generatedAt` and `graphVersion`. The exporter writes it into the
-  payload; the same string names the file, the pointer, the layout state and the chat's
-  `graphVersion`, so front end and back end share one id. Identical data gives the same hash
-  and is not republished.
+- **`graphVersion` (in force 2026-11-29, additive to v1):** `<UTC time, compact ISO>-<sha8>`,
+  e.g. `20261123T100000Z-3fa91c2e` (no colons: it is also a file and folder name). `sha8` is
+  the first 8 hex characters of the SHA-256 of the canonical payload without `generatedAt` and
+  `graphVersion`. The exporter writes it into the payload; the same string names the file, the
+  pointer, the layout state and the chat's `graphVersion`, so front end and back end share one
+  id. Identical data gives the same hash and is not republished.
+  - Tolerant reader: the front end accepts files without it (exported earlier) and uses
+    `generatedAt` instead. Required from schema v2.
 - **HTTP:** GET only; `Content-Type: application/json`, UTF-8; gzip or brotli; CORS allows the
   front end's origin only.
 
@@ -260,8 +293,10 @@ The front end never computes edges, communities or positions. If a feature needs
 
 ### 4. Versioning and the refresh cycle
 - **Two versions:** `schemaVersion` is the shape of the file; `graphVersion` (part 2) is one
-  build of the data. A shared sample payload (`docs/contract/graph.v1.sample.json`, proposed)
-  is validated by both test suites, so the two `schemaVersion` constants can't drift.
+  build of the data. A shared sample payload (`docs/contract/graph.v1.sample.json`, in force
+  2026-11-29) is a golden file: the exporter's tests check their output equals it, and the
+  front end's tests check it validates. So the two `schemaVersion` constants and edge types
+  can't drift. Regenerate it deliberately (`UPDATE_CONTRACT_SAMPLE=1`) and review the diff.
 - **`schemaVersion`:** any change to shape or meaning bumps it. The front end rejects versions it
   doesn't know, with a clear error. During a change, the back end publishes the old and new
   versions side by side until the front end has switched.
@@ -324,7 +359,7 @@ The front end owns rendering and never interprets the user's text: all reading c
     { "role": "user", "content": "And only through b2b sets?" }
   ],
   "context": {                      // the UI state at send time; every field nullable
-    "graphVersion": "2026-11-22T10:00:00Z",
+    "graphVersion": "20261122T100000Z-3fa91c2e",
     "selectedNode": "Ben UFO",
     "island": 39,
     "filter": { "types": ["b2b"], "minWeight": 1 },
@@ -337,7 +372,7 @@ presses Send, never derived from the user's text.
 
 | Field | Source in the UI | Null when |
 |---|---|---|
-| `graphVersion` | `graphVersion` of the loaded graph (part 2; `generatedAt` until it lands) | never |
+| `graphVersion` | `graphVersion` of the loaded graph (part 2; `generatedAt` for files exported before it) | never |
 | `selectedNode` | the artist whose details panel is open | no selection |
 | `island` | the island picked in the Islands list | none picked |
 | `filter` | link types shown and "linked at least N times" | filters off |

@@ -1,0 +1,284 @@
+# Pipeline map: from scraped pages to the map in the browser
+How data moves through the repository, stage by stage: the command, the code, what it reads,
+every file it writes, and which checks run. Companion to `docs/backend_deisgn.md` (design) and
+`docs/backend_build_plan.md` (build steps). **Status** marks what exists today vs. what a later
+plan step adds.
+
+## Runbook: refresh and publish the web graph
+From the repo root, in PowerShell.
+
+**Everything in one command** (`src/refresh_web_graph.py`: clean → silver → export → publish):
+```powershell
+uv run python -m src.refresh_web_graph                       # local fake buckets (data/processed/publish/)
+uv run python -m src.refresh_web_graph --skip-clean          # data unchanged: re-export and publish only
+uv run python -m src.refresh_web_graph --fresh-communities   # every few months (TODO 1)
+uv run python -m src.refresh_web_graph --target s3           # from Phase 3: pulls the live state first
+```
+It stops at the first failure: a critical silver data-quality check, an export error, or a
+publish check. Unchanged data ends with `unchanged` (nothing republished). It does not scrape,
+and does not run the legacy genre download or Graphistry plot (`src.main` does those).
+
+**Then look at it in the browser** (as production will load it, through `latest.json`):
+```powershell
+cd web; npm run data:sync; npm run dev -- --mode published
+```
+
+**Step by step** (same code; useful when one step needs a rerun or a flag):
+| Step | Command | Check |
+|---|---|---|
+| Clean → silver | `uv run python -m src.main` (also genres, Graphistry) | prints `Silver run=… (written\|unchanged, reused)` and any quality warnings |
+| Pull live state (Phase 3+) | `uv run python -m src.publish_graph --target s3 pull-state` | `layout state of <gv> -> …` |
+| Export | `uv run python -m src.export_web_graph [--silver-run <id>] [--fresh-communities] [--relayout]` | prints `graphVersion` and the stability line |
+| Publish | `uv run python -m src.publish_graph publish` | `published: <gv>` or `unchanged` |
+| What's live | `uv run python -m src.publish_graph status` | `live` and every kept version with `hasState: true` |
+| Roll back | `uv run python -m src.publish_graph rollback <graphVersion>` | `rolled back to …` |
+| Front end | `cd web; npm run data:sync; npm run dev -- --mode published` | the map loads; the chat's graph version is the live one |
+
+`--target s3` needs `BRA_PUBLIC_BUCKET`, `BRA_PRIVATE_BUCKET` and
+`BRA_CLOUDFRONT_DISTRIBUTION_ID` set (Phase 2 creates them).
+
+## Mind map
+```mermaid
+mindmap
+  root((Boiler Room pipeline))
+    0 Hand-maintained inputs
+      src/resources/no_split_names.txt
+      src/resources/artist_merge_overrides.json
+      versioned by git, recorded as gitCommit
+    1 Bronze = raw
+      Scrape
+        src/data_crawlers
+        later src/scrapers, Lambda + Step Functions
+      Writes
+        1001_tracklist_htmls cache
+        data/raw/1001_tracklist_set_lists.csv
+        later bronze/html and bronze/runs
+      Rule: immutable, never enriched
+    2 Silver = clean facts
+      uv run python -m src.main
+      clean_data: split names, merge artists
+      silver_quality checks first
+      write_silver_run
+        run=runId/data.parquet
+        run=runId/_manifest.json last
+      Legacy side outputs
+        cleaned_boiler_room_data.parquet
+        FuzzyMatching.csv, preprocessed_br_data.csv
+        genres, Graphistry: not on the web path
+    3 Pull state
+      publish_graph pull-state
+      private web-state/gv/layout_state.json
+      to data/processed/web/layout_state.json
+    4 Gold = the web graph
+      uv run python -m src.export_web_graph
+      edges, Leiden communities, island layout
+      Writes
+        graph.v1.json with graphVersion
+        graph.v1.manifest.json
+        layout_state.json
+    5 Publish
+      publish_graph publish
+      invariant checks, skip if unchanged
+      public graph/v1/gv.json, then latest.json
+      private web-state/gv
+      rollback, retention
+    6 Front end
+      latest.json, then the graph file
+      parseGraphPayload validator
+      Sigma.js draws, no compute
+    7 Chat Lambda
+      loads the graph latest.json names
+      answers name graphVersion
+```
+
+The thread through all of it is **lineage**: the browser shows a `graphVersion` → its graph
+manifest names the silver `runId` → the silver manifest names the raw file and its SHA-256 →
+the raw file came from a scrape. Any map can be traced back to the exact input and code.
+
+---
+
+## Terms
+| Term | Meaning here |
+|---|---|
+| **Invariant** | A rule that must hold for *every* valid artifact, whatever the data: "node ids are unique", "every edge end is a node", "the `sha8` in `graphVersion` equals the content hash". If one fails, the file is broken, not just unusual. |
+| **Golden file** | A saved, reviewed copy of the expected output (`docs/contract/graph.v1.sample.json`). A test regenerates the output and compares it with the file; any difference fails until someone deliberately regenerates it and reviews the diff. Also called a snapshot test. |
+| **Exporter** | The code that *produces* the graph file: `src/export_web_graph.py`. It is the writer side of the contract. |
+| **Validator** | The code that *checks* a file before trusting it: `parseGraphPayload` in `web/src/datasource/contract.ts` (in the browser), and the publish checks in `src/publish_graph.py` (before upload). The reader side of the contract. |
+| **Commit marker** | A file written last (`_manifest.json`, `latest.json`) whose presence means "everything before me is complete". Readers ignore anything without it. |
+| **Idempotent** | Running a step again with the same input changes nothing: identical silver data reuses the latest run; an identical graph is not republished. |
+| **Content hash** | A hash of the data's meaning, ignoring timestamps (silver `contentSha256`, graph `sha8`). Different from a **file hash** (`dataSha256`, `latest.json` `sha256`), which checks the exact bytes arrived intact. |
+| **Warm start** | Starting communities and layout from the previous run's state, so a refresh moves the map as little as the data allows. |
+| **Pointer** | `latest.json`: a tiny file naming the current graph. Changing it is how a new graph goes live, and how a rollback happens. |
+
+---
+
+## Stage 0: hand-maintained inputs (exists)
+Version-controlled files that change how cleaning behaves:
+- `src/resources/no_split_names.txt`: names containing `&`, `and`, `x` or `B2B` that must not be
+  split into two artists.
+- `src/resources/artist_merge_overrides.json`: `{"never": [...], "always": [...]}` corrections
+  to the fuzzy artist matching.
+
+They are code, not data: their effect on a silver run is captured by `gitCommit` in its manifest.
+
+## Stage 1: bronze / raw (exists in legacy form; redesign in `docs/web_scraper_design.md`)
+**Purpose:** keep exactly what the sources said, so every later stage can be rebuilt from it.
+
+| | Today | Later (scraper design, stages 3–5) |
+|---|---|---|
+| Command | run the crawlers by hand | scheduled: EventBridge → Step Functions → Lambdas |
+| Code | `src/data_crawlers/scrape_live_1001tracklist_data.py`, `scrape_live_tracklist_data.py` | `src/scrapers/` (discover / fetch / parse per site), `bronze_store.py` |
+| Writes | `1001_tracklist_htmls/<set>.html` (cache), `1001Tracklist-BR-Index.html`, `data/raw/1001_tracklist_set_lists.csv`, `data/raw/live_tracklist_set_lists.csv` | `bronze/html/site=…/set_id=…/fetched=….html.gz` (immutable pages); `bronze/runs/site=…/channel=…/run=<runId>/` with `set_index.parquet`, `fetch_log.parquet`, `sets.parquet`, `set_tracks.parquet`, `quality.json`, `_manifest.json` (commit marker) |
+| Where | laptop | `s3://<private-bucket>/bronze/`, kept forever |
+| Checks | none | bronze data-quality checks; a failing run is never committed |
+
+**Rules:** immutable (pages are never overwritten), never enriched (no genres, no communities).
+
+## Stage 2: silver, the cleaned facts (exists since step 1.3)
+**Purpose:** one clean, deduplicated, typed table of set lists that every product can reuse.
+
+- **Command:** `uv run python -m src.main` (optionally `--raw-source <path or s3:// URI>`).
+- **Code path:** `load_raw_tracklists` (`src/utils/data_loading.py`) → `clean_data`
+  (`src/clean_br_data.py`: split multi-artist names, fuzzy-merge artist spellings) →
+  `write_silver_run` (`src/silver.py`).
+- **Writes (the silver output, used by the web path):**
+  - `data/processed/silver/cleaned_boiler_room_data/run=<runId>/data.parquet`: the table
+    (about 14k rows today).
+  - `.../run=<runId>/_manifest.json`, written last and atomically (temp file, then rename):
+    `runId`, `table`, `rows`, `columns`, `contentSha256` (data meaning), `dataSha256` (file
+    bytes), `inputs` (raw file path relative to the repo, size, SHA-256), `gitCommit`,
+    `gitDirty` (uncommitted changes under `src/`).
+  - If the cleaned data equals the latest run's (`contentSha256`), nothing is written and the
+    latest run is reused.
+- **Also writes (legacy, kept for the other scripts; not on the web path):**
+  `data/processed/preprocessed_br_data.csv` (before fuzzy matching),
+  `data/processed/FuzzyMatching.csv` (similar artist pairs for review),
+  `Images/histogram_of_similarity_values.png` and `tail_of_histogram.png`,
+  `data/processed/cleaned_boiler_room_data.csv` and `.parquet`.
+- **Then the legacy pipeline continues** (unchanged, live APIs): Discogs/Spotify genres with
+  checkpoint caches (`data/processed/*_cache.json`) → `cleaned_boiler_room_data_with_genre.parquet`;
+  `network_analytics` → a Graphistry plot (a URL, nothing local); `main.log`.
+- **Where later:** `s3://<private-bucket>/silver/…` (same keys), uploaded with `aws s3 sync`
+  (plan step 3.2); run folders never change, so syncing is safe.
+- **Checks (`src/silver_quality.py`, step 1.3b), before anything is written:**
+  - critical (no run written): required columns; not empty; rows fell > 50% vs. the previous
+    run; nulls in `DJ`, `DJ0`, `Date`, `Number`; `Date` not ISO; `Number` < 1; `Artist0` null > 1%.
+  - warn (run written, listed in the console): rows changed > 20%; `TrackName` null > 5%;
+    duplicate `(DJ, Date, Number)` rows, with the affected sets.
+  - Every result is stored in the manifest's `quality` block, with `previousRunId`.
+  - Today: one warning, the Loods 2018-09-15 duplicate (TODO 10 in `backend_deisgn.md`).
+
+## Stage 3: pull the published layout state (exists since step 1.4; used from Phase 3)
+**Purpose:** the export must warm-start from the state of the graph that is *actually live*,
+not whatever happens to be on the machine running it (a CI runner starts empty).
+
+- **Command:** `uv run python -m src.publish_graph pull-state [--target local|s3]`.
+- **Reads:** public `graph/v1/latest.json` → its `graphVersion` → private
+  `web-state/<graphVersion>/layout_state.json`.
+- **Writes:** `data/processed/web/layout_state.json`; a different local file is kept as
+  `layout_state.json.bak` first.
+- Locally, until something is published, the existing local `layout_state.json` is used.
+
+## Stage 4: gold, the web graph (exists; manifest added in step 1.4)
+**Purpose:** turn silver facts into one product: positions, islands and sizes for the map.
+
+- **Command:** `uv run python -m src.export_web_graph [--silver-run <runId>]
+  [--fresh-communities] [--relayout]`.
+- **Code path:**
+  1. Input: latest committed silver run (`latest_silver_run`), or the one named; the legacy
+     parquet only if no run exists yet (with a warning).
+  2. Edges: `create_edglist` (`src/network_analytics.py`): played / remixed / collab / b2b,
+     with weights.
+  3. Communities: warm-started Leiden (`src/web_communities.py`), from the previous
+     `layout_state.json` unless `--fresh-communities`/`--relayout`.
+  4. Layout: `StableCommunityLayout` (`src/web_layout.py`): islands keep their places;
+     positions scaled to [-1000, 1000]; node sizes from weighted degree.
+  5. Payload: contract v1 with `graphVersion = <compact UTC time>-<sha8>`
+     (`content_hash`, `graph_version`).
+- **Writes:**
+  - `data/processed/web/graph.v1.json`: compact JSON, about 2.8 MB (0.45 MB gzip).
+  - `data/processed/web/layout_state.json`: overwritten with the new state (island keys,
+    positions) for the next warm start. **The one file that can't be rebuilt.**
+  - `data/processed/web/graph.v1.manifest.json` (step 1.4): `graphVersion`, `schemaVersion`,
+    silver `runId`, flags used, node/edge counts, the stability line, `gitCommit`.
+- **Prints:** the stability line, e.g. "69/69 islands kept; 6785/6785 core nodes unmoved".
+- **Checks:** none at run time; correctness comes from unit tests and the golden file
+  (`tests/test_export_web_graph.py`).
+
+## Stage 5: publish (exists since step 1.4)
+**Purpose:** make a new graph live safely: never a pointer to a missing or broken file, never a
+pointless republish.
+
+- **Command:** `uv run python -m src.publish_graph publish --target local` (Phase 1) or
+  `--target s3` (Phase 3; bucket names and distribution id from environment variables).
+- **Code:** `src/publish_graph.py` (the steps) on `src/storage.py` (`LocalStorage`,
+  `S3Storage`) and a `Cdn` (no-op locally, CloudFront in AWS). The checks in step 1 live in
+  `src/graph_contract.py` (parse plus invariants), shared with the chat Lambda's loader.
+- **Steps, in order:**
+  1. **Invariant checks** on the three files from stage 4: `schemaVersion` known; `sha8` in
+     `graphVersion` equals `content_hash` of the payload (the file wasn't edited); node ids
+     unique and non-empty; every edge end is a node. Any failure: stop, nothing uploaded.
+  2. **Skip if unchanged:** if `latest.json` exists and its `sha8` equals ours, stop.
+  3. **Upload the graph** to public `graph/v1/<graphVersion>.json`
+     (`Cache-Control: public, max-age=31536000, immutable`); read it back; compare SHA-256.
+  4. **Upload the state** to private `web-state/<graphVersion>/layout_state.json` and
+     `manifest.json` (the stage 4 manifest plus the file's `sha256`, `publishedAt` and
+     `previousGraphVersion`).
+  5. **Move the pointer:** public `graph/v1/latest.json` =
+     `{"graphVersion", "url": "<graphVersion>.json", "sha256"}` (`max-age=60`), then
+     invalidate `/graph/v1/latest.json` in CloudFront. `url` is relative to the pointer.
+  6. **Retention:** delete graph files beyond the newest 10, never the one `latest.json` names.
+- **Writes locally** (the "fake buckets"):
+  `data/processed/publish/public/graph/v1/<graphVersion>.json`, `.../graph/v1/latest.json`,
+  `data/processed/publish/private/web-state/<graphVersion>/layout_state.json`, `.../manifest.json`.
+- **In AWS:** the same keys in `s3://<public-bucket>/` and `s3://<private-bucket>/`.
+- **Other commands:** `rollback <graphVersion>` (rewrite the pointer to an older file that
+  still exists and has a stored layout state), `status` (what is live, what is kept).
+- **Before step 1 can run:** the manifest's `graphVersion` must equal the graph's (the three
+  files come from one export), and the layout state must be valid JSON.
+
+## Stage 6: the front end (exists; follows the pointer since step 1.6)
+**Purpose:** download a finished file and draw it. No edges, communities or positions are
+computed in the browser.
+
+- **Today:** `cd web; npm run data:sync` (`web/scripts/sync-data.mjs`) copies
+  `data/processed/web/graph.v1.json` to `web/public/data/graph.v1.json`; Vite serves it at
+  `/data/graph.v1.json` (`VITE_GRAPH_URL`).
+- **Following the pointer (step 1.6):** `StaticFileSource`
+  (`web/src/datasource/staticFileSource.ts`) fetches the configured URL; if the JSON is a
+  pointer (`url`, no `nodes`; `parsePointer` in `contract.ts`) it resolves `url` against the
+  pointer's own URL, fetches the graph, validates it with `parseGraphPayload`, and checks its
+  `graphVersion` equals the pointer's. A plain graph file loads directly.
+- **Locally:** `npm run data:sync` also copies `data/processed/publish/public/graph/` to
+  `web/public/graph/` (gitignored); `npm run dev -- --mode published` then loads
+  `/graph/v1/latest.json` (`web/src/config.ts`), exactly as production will.
+- **Then:** `buildGraph` → Sigma.js renders; search, islands, filters and paths run on the
+  loaded graph.
+- **In production (Phase 2):** `npm run build -- --mode published` (or `VITE_GRAPH_URL` set at
+  build time) → `web/dist/` → `aws s3 sync` to the site bucket; CloudFront serves the site at
+  `/*` and the graph at `/graph/v1/*`. A plain `npm run build` would still load
+  `/data/graph.v1.json`, which doesn't exist in production.
+- **Checks:** the validator rejects unknown `schemaVersion` (clear `version` error) and any
+  field-level problem (`schema` error); older files without `graphVersion` still load
+  (tolerant reader).
+
+## Stage 7: chat (Phase 4)
+- A Python Lambda loads `graph/v1/latest.json` and the graph it names (by S3 key) through
+  `src/graph_contract.py` (the same reader the publish gate uses), keeps it in memory between
+  requests, and reloads when the pointer changes. So the chat sees exactly the rendered graph.
+- Extra chat data (genres, dates, track names) is produced by the export under the same
+  `graphVersion`, never read from silver directly, so its ids match the map's.
+- Requests carry `context.graphVersion` (what the user sees); every answer names the version it
+  used in `meta.graphVersion`, so the front end can flag a mismatch.
+
+---
+
+## Which checks run when
+| When | Check | Code | Stops what |
+|---|---|---|---|
+| Scrape (later) | Bronze data quality | `src/scrapers/` | A bad run being committed |
+| Clean | Manifest last; unchanged data reused | `src/silver.py` | Half-written or duplicate runs |
+| Clean | Silver data quality: row counts, nulls, formats, duplicates | `src/silver_quality.py` | Bad data reaching gold |
+| Tests (`pytest`, `npm test`) | Golden file; unit tests | `tests/`, `web/src/**/*.test.ts` | Code drift between exporter and validator |
+| Publish | Invariants; skip if unchanged; read-back hash | `src/publish_graph.py` | A broken file going live; pointless republishes |
+| Every page load | Full schema validation | `web/src/datasource/contract.ts` | Drawing a file it doesn't understand |

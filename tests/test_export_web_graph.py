@@ -1,5 +1,8 @@
 import json
+import os
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -43,6 +46,70 @@ def test_header_and_stats(payload):
     assert payload["stats"]["nodes"] == len(payload["nodes"])
     assert payload["stats"]["edges"] == len(payload["edges"])
     assert payload["stats"]["communities"] == len({n["community"] for n in payload["nodes"]})
+
+
+def test_graph_version_format(payload):
+    assert re.fullmatch(r"20260101T000000Z-[0-9a-f]{8}", payload["graphVersion"])
+    assert payload["graphVersion"].endswith(ewg.content_hash(payload)[:8])
+
+
+def test_graph_version_ignores_time_but_not_data(df, payload):
+    later = ewg.build_web_graph(
+        df, layout=fake_layout, generated_at=datetime(2026, 6, 1, 12, 30, tzinfo=UTC)
+    )
+    assert later["graphVersion"].startswith("20260601T123000Z-")
+    assert later["graphVersion"][-8:] == payload["graphVersion"][-8:]  # same data, same hash
+
+    changed = ewg.build_web_graph(
+        pd.concat([df, pd.DataFrame([_row(DJ0="Ben UFO", Artist0="Arca")])], ignore_index=True),
+        layout=fake_layout,
+        generated_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    assert changed["graphVersion"][-8:] != payload["graphVersion"][-8:]
+
+
+def test_content_hash_is_canonical(payload):
+    reordered = dict(reversed(list(payload.items())))  # key order must not matter
+    assert ewg.content_hash(reordered) == ewg.content_hash(payload)
+    assert ewg.content_hash({**payload, "generatedAt": "x", "graphVersion": "y"}) == (
+        ewg.content_hash(payload)
+    )
+
+
+CONTRACT_SAMPLE = Path(__file__).parents[1] / "docs" / "contract" / "graph.v1.sample.json"
+
+
+def test_contract_sample_matches_exporter(payload):
+    """Golden file shared with the front end's tests (web/src/datasource/contract.test.ts).
+
+    If this fails after a deliberate change to the output, regenerate it and review the diff:
+    ``$env:UPDATE_CONTRACT_SAMPLE=1; uv run pytest tests/test_export_web_graph.py``. A changed
+    shape also means a schemaVersion bump (contract part 4)."""
+    if os.environ.get("UPDATE_CONTRACT_SAMPLE") == "1":
+        CONTRACT_SAMPLE.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        CONTRACT_SAMPLE.write_text(text, encoding="utf-8")
+    sample = json.loads(CONTRACT_SAMPLE.read_text(encoding="utf-8"))
+    assert sample == payload
+    assert sample["schemaVersion"] == ewg.SCHEMA_VERSION
+    assert {e["type"] for e in sample["edges"]} == set(ewg.EDGE_TYPES)  # every type is covered
+
+
+def test_graph_manifest_records_lineage_outside_the_payload(payload):
+    manifest = ewg.build_graph_manifest(
+        payload,
+        silver_run_id="20261129T205917Z",
+        input_record={"uri": "data/processed/silver/x/data.parquet", "sha256": "ab"},
+        fresh_communities=False,
+        relayout=False,
+        stability="warm start: 3/3 islands kept",
+        revision={"gitCommit": "abc1234", "gitDirty": False},
+    )
+    assert manifest["graphVersion"] == payload["graphVersion"]
+    assert manifest["silverRunId"] == "20261129T205917Z"
+    assert manifest["stats"] == payload["stats"]
+    assert manifest["gitCommit"] == "abc1234"
+    assert "silverRunId" not in payload  # lineage must not change graphVersion
 
 
 def test_edges_reference_nodes_and_follow_conventions(payload):

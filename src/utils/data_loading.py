@@ -89,6 +89,11 @@ class ProcessedDataPaths:
         return self.dir / "web" / "graph.v1.json"
 
     @property
+    def web_graph_manifest(self) -> Path:
+        """Lineage of the exported graph (silver run, flags, stability); uploaded on publish."""
+        return self.dir / "web" / "graph.v1.manifest.json"
+
+    @property
     def web_layout_state(self) -> Path:
         """Previous layout (island keys and positions) so data refreshes keep the map stable."""
         return self.dir / "web" / "layout_state.json"

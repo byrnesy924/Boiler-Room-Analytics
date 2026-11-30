@@ -1,0 +1,181 @@
+{
+  "graphVersion": "20260101T000000Z-dfc9dc3c",
+  "schemaVersion": 1,
+  "generatedAt": "2026-01-01T00:00:00Z",
+  "source": "cleaned_boiler_room_data.parquet",
+  "stats": {
+    "nodes": 10,
+    "edges": 11,
+    "communities": 3
+  },
+  "nodes": [
+    {
+      "id": "Ben UFO",
+      "label": "Ben UFO",
+      "x": -1000.0,
+      "y": 1000.0,
+      "size": 109.203,
+      "community": 0,
+      "communitySize": 4,
+      "degree": 4
+    },
+    {
+      "id": "Benga",
+      "label": "Benga",
+      "x": -777.78,
+      "y": 777.78,
+      "size": 101.765,
+      "community": 1,
+      "communitySize": 4,
+      "degree": 3
+    },
+    {
+      "id": "Coki",
+      "label": "Coki",
+      "x": -555.56,
+      "y": 555.56,
+      "size": 101.765,
+      "community": 1,
+      "communitySize": 4,
+      "degree": 3
+    },
+    {
+      "id": "Mala",
+      "label": "Mala",
+      "x": -333.33,
+      "y": 333.33,
+      "size": 101.765,
+      "community": 1,
+      "communitySize": 4,
+      "degree": 3
+    },
+    {
+      "id": "Skream",
+      "label": "Skream",
+      "x": -111.11,
+      "y": 111.11,
+      "size": 101.765,
+      "community": 1,
+      "communitySize": 4,
+      "degree": 3
+    },
+    {
+      "id": "Joy Orbison",
+      "label": "Joy Orbison",
+      "x": 111.11,
+      "y": -111.11,
+      "size": 92.176,
+      "community": 0,
+      "communitySize": 4,
+      "degree": 2
+    },
+    {
+      "id": "Pearson Sound",
+      "label": "Pearson Sound",
+      "x": 333.33,
+      "y": -333.33,
+      "size": 92.176,
+      "community": 0,
+      "communitySize": 4,
+      "degree": 2
+    },
+    {
+      "id": "Ramadanman",
+      "label": "Ramadanman",
+      "x": 555.56,
+      "y": -555.56,
+      "size": 92.176,
+      "community": 0,
+      "communitySize": 4,
+      "degree": 2
+    },
+    {
+      "id": "Arca",
+      "label": "Arca",
+      "x": 777.78,
+      "y": -777.78,
+      "size": 78.66,
+      "community": 2,
+      "communitySize": 2,
+      "degree": 1
+    },
+    {
+      "id": "Björk",
+      "label": "Björk",
+      "x": 1000.0,
+      "y": -1000.0,
+      "size": 78.66,
+      "community": 2,
+      "communitySize": 2,
+      "degree": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "Ben UFO",
+      "target": "Joy Orbison",
+      "type": "played",
+      "weight": 2
+    },
+    {
+      "source": "Ben UFO",
+      "target": "Pearson Sound",
+      "type": "played",
+      "weight": 1
+    },
+    {
+      "source": "Ben UFO",
+      "target": "Ramadanman",
+      "type": "played",
+      "weight": 1
+    },
+    {
+      "source": "Benga",
+      "target": "Coki",
+      "type": "played",
+      "weight": 1
+    },
+    {
+      "source": "Benga",
+      "target": "Mala",
+      "type": "played",
+      "weight": 1
+    },
+    {
+      "source": "Benga",
+      "target": "Skream",
+      "type": "b2b",
+      "weight": 1
+    },
+    {
+      "source": "Björk",
+      "target": "Arca",
+      "type": "played",
+      "weight": 1
+    },
+    {
+      "source": "Coki",
+      "target": "Mala",
+      "type": "remixed",
+      "weight": 1
+    },
+    {
+      "source": "Pearson Sound",
+      "target": "Ramadanman",
+      "type": "collab",
+      "weight": 1
+    },
+    {
+      "source": "Skream",
+      "target": "Coki",
+      "type": "played",
+      "weight": 1
+    },
+    {
+      "source": "Skream",
+      "target": "Mala",
+      "type": "played",
+      "weight": 1
+    }
+  ]
+}

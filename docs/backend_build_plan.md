@@ -63,14 +63,17 @@ AWS Budgets · tags · infrastructure as code (IaC) · Terraform state and locki
 ## Phase 1: Local pipeline changes (no AWS, $0)
 **Goal:** all code for versioned, idempotent publishing, tested locally before any cloud resource.
 
+**Progress:** 1.1 done 2026-11-29 (re-export on identical data gave the same `sha8`). 1.2 done 2026-11-29 (golden file; drift exercise done). 1.3 done 2026-11-29 (`src/silver.py`; silver added alongside the legacy parquet, unchanged data reuses the latest run, export falls back to the legacy file; re-clean is deterministic; input paths recorded relative to the repo). 1.3b done 2026-11-29 (`src/silver_quality.py`, 13 checks; real data: one warning, the Loods duplicate, TODO 10). 1.4 part A done 2026-11-30: `src/storage.py` (Local/S3 adapters + CDN, shared tests with moto), `src/graph_contract.py` (contract constants, version id, reader with invariant checks; shared by publish and chat), exporter writes `graph.v1.manifest.json`. Part B code done 2026-11-30: `src/publish_graph.py` (publish, rollback, pull-state, status; 12 tests incl. moto end to end). 1.4 done 2026-11-30: owner's failing-upload test passes; local publish of `20261130T185627Z-d423a3b3` (same content hash as 1.1); one command `src/refresh_web_graph.py`, runbook at the top of `docs/pipeline_map.md`. 1.5 covered by 1.4's moto tests. 1.6 done 2026-11-30: `StaticFileSource` detects and follows the pointer (relative `url`, graphVersion must match; no browser hash check); `data:sync` copies the local fake bucket; `npm run dev -- --mode published`. Phase 2 must build with `--mode published`.
+
 **Concepts:** immutable artifacts · content hashing · idempotency (re-running changes nothing) ·
 manifests and lineage · contract tests · `moto` (fake AWS for tests) · storage abstraction.
 
 | # | Step | Who |
 |---|---|---|
-| 1.1 | Add `graphVersion` (`<generatedAt>-<sha8>`) to the exporter. Contract change: `src/export_web_graph.py`, `web/src/datasource/contract.ts`, both docs together. | [Agent] writes, [You] review the hashing logic |
+| 1.1 | Add `graphVersion` (`<compact UTC time>-<sha8>`, e.g. `20261123T100000Z-3fa91c2e`) to the exporter. Front end: optional when reading (tolerant reader), falls back to `generatedAt`. Contract change: `src/export_web_graph.py`, `web/src/datasource/contract.ts`, both docs together. | [Agent] writes, [You] review the hashing logic |
 | 1.2 | Shared sample payload `docs/contract/graph.v1.sample.json`, validated by the Python and TypeScript test suites. | [Agent], [Together] break it on purpose to see both suites fail |
 | 1.3 | Clean job writes `silver/cleaned_boiler_room_data/run=<runId>/data.parquet` + `_manifest.json` (locally under `data/processed/`). Touches legacy `src/main.py`: agree the exact change first. | [Together] design, [Agent] writes |
+| 1.3b | Silver data-quality checks at clean time: row count vs. the previous run, nulls in key columns, duplicate sets; results in the silver manifest; a critical failure writes no run. | [Together] choose thresholds, [Agent] writes |
 | 1.4 | `src/publish_graph.py`: one storage interface with two backends (local folder, S3). Steps: validate → upload graph → read back and check SHA-256 → upload layout state and manifest → write `latest.json`. Also: skip if hash unchanged, `rollback <graphVersion>`, retention (keep 10, never the current or previous). | [Together] design the interface, [Agent] writes, [You] write one of the tests |
 | 1.5 | Tests with `moto`: happy path, unchanged data, failed upload leaves `latest.json` untouched, rollback, retention. | [Agent], [You] run them |
 | 1.6 | Front end: `StaticFileSource` follows `latest.json` when `VITE_GRAPH_URL` points at a pointer. | [Agent] |
@@ -95,7 +98,7 @@ invalidations · ACM certificates and Route 53 (optional).
 | 2.2 | **Back up `layout_state.json` immediately** to `web-state/<current>/`. Upload it twice and list object versions to see versioning work. | [You] |
 | 2.3 | Site bucket and public (graph) bucket: both private, readable only by CloudFront. | [Agent] drafts, [You] apply |
 | 2.4 | CloudFront: one distribution; origins site bucket (`/*`) and public bucket (`/graph/*`); OAC; compression on; managed caching policy; security response headers; `index.html` short cache, hashed assets long cache. | [Agent] drafts, [Together] walk through every behaviour in the plan, [You] apply |
-| 2.5 | First deploy: `npm run build`, `aws s3 sync dist/ s3://<site-bucket> --delete`; publish the graph with `src/publish_graph.py` to the real bucket. | [You] |
+| 2.5 | First deploy: `npm run build -- --mode published` (loads `/graph/v1/latest.json`), `aws s3 sync dist/ s3://<site-bucket> --delete`; publish the graph with `src/publish_graph.py` to the real bucket. | [You] |
 | 2.6 | Verify: `curl -I` the graph file and `latest.json` (check `cache-control`, `content-encoding`, `x-cache: Hit from cloudfront` on the second request); the direct S3 URL returns 403. | [Together] |
 | 2.7 | Optional custom domain: ACM certificate in `us-east-1` (free), Route 53 hosted zone ($0.50/month). | [You] decide, [Agent] drafts |
 | 2.8 | Check CloudFront's flat-rate Free plan terms; adopt it if it fits (may include basic WAF rate limiting). | [Together] |
@@ -206,3 +209,16 @@ One entry per phase, in your own words: what we built, why, and one thing that s
     - The state lives in S3, and is versioned, so its not tied to a machine.
   - running terraform apply applies the changes in the plan to the infrastructure
   - replace is the most risky operation - look for those in the plan and stop if any are undesirable.
+
+Phase 1:
+Define and implement the graph journey from raw data to published graph. The published graph is versioned, checked, and repeatable.
+Before:
+- Raw csv -> clean into parquet -> (export) convert to JSON -> copy onto the web
+Now:
+- Raw csv -> clean and quality checks -> silver layer with runID. Old data is not overwritten, it is immutable.
+- export graph with Version and manifest
+- publish the graph to an endpoint (graph/v1/<graph_version>.json + latest.json)
+- Browser follows the latest.json (its a pointer) and will get the most recent graph
+Single command for these steps: `src/refresh_web_graph.py` 
+
+- Manifest records lineage

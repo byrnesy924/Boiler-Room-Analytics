@@ -33,6 +33,9 @@ const EdgeSchema = v.object({
 
 const GraphPayloadSchema = v.object({
   schemaVersion: v.literal(SCHEMA_VERSION),
+  // Additive to v1 (contract part 2): the exporter always writes it, but files exported before
+  // it existed still load (tolerant reader). parseGraphPayload fills it in; required from v2.
+  graphVersion: v.optional(v.pipe(v.string(), v.minLength(1))),
   generatedAt: v.string(),
   source: v.string(),
   stats: v.object({ nodes: count, edges: count, communities: count }),
@@ -42,7 +45,39 @@ const GraphPayloadSchema = v.object({
 
 export type GraphNode = v.InferOutput<typeof NodeSchema>;
 export type GraphEdge = v.InferOutput<typeof EdgeSchema>;
-export type GraphPayload = v.InferOutput<typeof GraphPayloadSchema>;
+/**
+ * The pointer `graph/v1/latest.json` (contract part 2): which graph is live. `url` is relative
+ * to the pointer's own URL. Written by src/publish_graph.py.
+ */
+const PointerSchema = v.object({
+  graphVersion: v.pipe(v.string(), v.minLength(1)),
+  url: v.pipe(v.string(), v.minLength(1)),
+  sha256: v.string(),
+});
+export type GraphPointer = v.InferOutput<typeof PointerSchema>;
+
+/** Cheap shape check: a pointer names a `url` and carries no `nodes`. */
+export function isPointerLike(json: unknown): boolean {
+  return typeof json === 'object' && json !== null && 'url' in json && !('nodes' in json);
+}
+
+/** Validate a pointer. Throws GraphLoadError ('schema'). */
+export function parsePointer(json: unknown): GraphPointer {
+  const result = v.safeParse(PointerSchema, json);
+  if (!result.success) {
+    const issue = result.issues[0];
+    throw new GraphLoadError(
+      'schema',
+      `Invalid graph pointer at ${v.getDotPath(issue) ?? 'root'}: ${issue.message}`,
+    );
+  }
+  return result.output;
+}
+
+/** A validated payload. `graphVersion` is always present after parsing. */
+export type GraphPayload = Omit<v.InferOutput<typeof GraphPayloadSchema>, 'graphVersion'> & {
+  graphVersion: string;
+};
 
 /** Validate untrusted JSON at the boundary. Throws GraphLoadError ('version' | 'schema'). */
 export function parseGraphPayload(json: unknown): GraphPayload {
@@ -65,5 +100,6 @@ export function parseGraphPayload(json: unknown): GraphPayload {
       `Invalid graph file at ${v.getDotPath(issue) ?? 'root'}: ${issue.message}`,
     );
   }
-  return result.output;
+  const { graphVersion, ...rest } = result.output;
+  return { ...rest, graphVersion: graphVersion ?? rest.generatedAt };
 }

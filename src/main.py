@@ -15,7 +15,9 @@ import graphistry
 from src.clean_br_data import clean_data
 from src.genre_download_script import discogs_functional_flow, spotify_functional_flow
 from src.network_analytics import assign_communities, create_edglist, register_graphistry
-from src.utils.data_loading import load_raw_tracklists, PATHS
+from src.silver import write_silver_run
+from src.silver_quality import format_failures
+from src.utils.data_loading import PATHS, load_raw_tracklists
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -46,6 +48,11 @@ if __name__ == "__main__":
     raw_df = load_raw_tracklists(args.raw_source)
     logger.info(f"Loaded raw tracklists: {raw_df.shape}")
     df = clean_data(raw_df, save_visualisation=True)
+    # Versioned silver snapshot (input to src.export_web_graph); legacy parquet still written.
+    silver_run, written = write_silver_run(df, inputs=[args.raw_source])
+    print(f"Silver run={silver_run.run_id} ({'written' if written else 'unchanged, reused'})")
+    if warnings := format_failures(silver_run.manifest.get("quality", {}).get("checks", [])):
+        print(f"Silver quality warnings:\n{warnings}")
 
     # number of missing genres - whether it is worth getting these from the beatport API
     print(df.isnull().sum())

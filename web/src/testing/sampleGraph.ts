@@ -14,6 +14,7 @@ export function samplePayload(): GraphPayload {
   });
   return {
     schemaVersion: 1,
+    graphVersion: '20261121T000000Z-0123abcd',
     generatedAt: '2026-11-21T00:00:00Z',
     source: 'test',
     stats: { nodes: 4, edges: 4, communities: 2 },

@@ -1,8 +1,8 @@
 """Export the graph as the versioned JSON contract read by the web front end (``web/``).
 
 Contract: docs/front_end_design.md, section "1.1 Graph contract v1". Any change to the shape of
-the output is a contract change: bump ``SCHEMA_VERSION`` and update the doc and
-``web/src/datasource/contract.ts`` together.
+the output is a contract change: bump ``SCHEMA_VERSION`` (in ``src/graph_contract.py``) and
+update the doc and ``web/src/datasource/contract.ts`` together.
 
 Edges come from ``src/network_analytics.py`` (no edge logic lives here). Communities
 (``src/web_communities.py``, warm-started Leiden) and layout are computed offline so the browser
@@ -10,6 +10,10 @@ does no heavy work and renders identically every time.
 
 Both warm-start from the previous run (``PATHS.processed.web_layout_state``) so the map stays
 stable when the data is refreshed; see ``src/web_layout.py``.
+
+Input: the latest silver run (``src/silver.py``), or ``--silver-run <runId>``; the legacy
+cleaned parquet only if no silver run exists yet. The run id is deliberately not written into
+the payload (it would change ``graphVersion`` for identical data); it goes in the graph manifest.
 
 Run: ``uv run python -m src.export_web_graph``
   ``--fresh-communities``: recompute communities from scratch (do this every few months, as
@@ -19,6 +23,7 @@ Run: ``uv run python -m src.export_web_graph``
 
 import json
 import random
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,7 +32,15 @@ import numpy as np
 import pandas as pd
 
 from src.config import SEED
+from src.graph_contract import (  # noqa: F401 (re-exported: callers use ewg.SCHEMA_VERSION etc.)
+    EDGE_TYPES,
+    SCHEMA_VERSION,
+    UNHASHED_FIELDS,
+    content_hash,
+    graph_version,
+)
 from src.network_analytics import create_edglist
+from src.silver import describe_input, get_silver_run, git_revision, latest_silver_run
 from src.utils.data_loading import PATHS
 from src.web_communities import initial_membership, leiden_communities
 from src.web_layout import (
@@ -37,8 +50,6 @@ from src.web_layout import (
     undirected_weights,
 )
 
-SCHEMA_VERSION = 1
-EDGE_TYPES = ("played", "remixed", "collab", "b2b")
 COORD_BOUND = 1000.0  # positions are scaled into [-COORD_BOUND, COORD_BOUND]
 
 Positions = Mapping[str, tuple[float, float]]
@@ -154,8 +165,8 @@ def build_web_graph(
             index=False, name=None
         )
     ]
-    generated_at = generated_at or datetime.now(UTC)
-    return {
+    generated_at = (generated_at or datetime.now(UTC)).astimezone(UTC)
+    payload = {
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": generated_at.isoformat(timespec="seconds").replace("+00:00", "Z"),
         "source": source,
@@ -166,6 +177,33 @@ def build_web_graph(
         },
         "nodes": node_records,
         "edges": edge_records,
+    }
+    return {"graphVersion": graph_version(generated_at, payload), **payload}
+
+
+def build_graph_manifest(
+    payload: Mapping,
+    *,
+    silver_run_id: str | None,
+    input_record: Mapping,
+    fresh_communities: bool,
+    relayout: bool,
+    stability: str,
+    revision: Mapping,
+) -> dict:
+    """Lineage of one export, written next to the graph and uploaded with it on publish
+    (``web-state/<graphVersion>/manifest.json``). Kept out of the payload so that identical
+    data keeps an identical ``graphVersion`` whichever silver run or machine produced it."""
+    return {
+        "graphVersion": payload["graphVersion"],
+        "schemaVersion": payload["schemaVersion"],
+        "generatedAt": payload["generatedAt"],
+        "silverRunId": silver_run_id,  # None: read the legacy parquet (no silver run yet)
+        "input": dict(input_record),  # uri (relative to the repo), bytes, sha256
+        "flags": {"freshCommunities": fresh_communities, "relayout": relayout},
+        "stats": dict(payload["stats"]),
+        "stability": stability,
+        **revision,  # gitCommit, gitDirty
     }
 
 
@@ -208,7 +246,8 @@ def stability_report(previous: LayoutState | None, current: LayoutState) -> str:
     )
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point; also called by ``src.refresh_web_graph``."""
     import argparse
     import gzip
 
@@ -223,9 +262,21 @@ if __name__ == "__main__":
         action="store_true",
         help="ignore the previous state: fresh communities and a fresh layout",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--silver-run",
+        metavar="RUN_ID",
+        help="silver run to read (default: the latest committed run)",
+    )
+    args = parser.parse_args(argv)
 
-    df = pd.read_parquet(PATHS.processed.cleaned_boiler_room_data_parquet)
+    run = get_silver_run(args.silver_run) if args.silver_run else latest_silver_run()
+    if run is None:  # before the first `src.main` run with silver: legacy file
+        input_path = PATHS.processed.cleaned_boiler_room_data_parquet
+        print(f"WARNING: no silver runs yet; reading the legacy {input_path.name}")
+    else:
+        input_path = run.data_path
+        print(f"Input: silver run={run.run_id}")
+    df = pd.read_parquet(input_path)
     previous = None if args.relayout else read_layout_state(PATHS.processed.web_layout_state)
     initial = {} if args.fresh_communities else initial_membership(previous)
     layout = StableCommunityLayout(previous)
@@ -236,10 +287,26 @@ if __name__ == "__main__":
     write_web_graph(payload, out)
     assert layout.state is not None
     write_layout_state(layout.state, PATHS.processed.web_layout_state)
+    stability = stability_report(previous, layout.state)
+    manifest = build_graph_manifest(
+        payload,
+        silver_run_id=run.run_id if run else None,
+        input_record=describe_input(input_path),
+        fresh_communities=args.fresh_communities,
+        relayout=args.relayout,
+        stability=stability,
+        revision=git_revision(),
+    )
+    PATHS.processed.web_graph_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     raw = out.read_bytes()
     print(
-        f"Wrote {out} | stats {payload['stats']} | "
+        f"Wrote {out} | graphVersion {payload['graphVersion']} | stats {payload['stats']} | "
         f"{len(raw) / 1e6:.2f} MB raw, {len(gzip.compress(raw)) / 1e6:.2f} MB gzip\n"
         f"Communities: {'fresh' if not initial else 'warm-started'} Leiden | "
-        f"Layout: {stability_report(previous, layout.state)}"
+        f"Layout: {stability}"
     )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
