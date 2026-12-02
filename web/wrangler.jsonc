@@ -1,0 +1,30 @@
+// Cloudflare Worker for https://map.deepsets.io (backend build plan, Phase 2).
+// Deploy: `npm run deploy` (builds with --mode published, then `wrangler deploy`).
+// The zone and the R2 bucket are Terraform's (infra/edge); this file only binds to them.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "boiler-room-map",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // A missing file is a real 404: the app has no client-side routes (state is in ?node=).
+    "not_found_handling": "none",
+    // Only /graph/* runs the Worker. Everything else is served straight from the asset store,
+    // which is free and unlimited, and never counts toward the 100k Worker requests/day.
+    "run_worker_first": ["/graph/*"],
+  },
+
+  "r2_buckets": [{ "binding": "GRAPH", "bucket_name": "boiler-room-graph" }],
+
+  // Creates the DNS record and certificate for map.deepsets.io in the deepsets.io zone.
+  "routes": [{ "pattern": "map.deepsets.io", "custom_domain": true }],
+  // One public address only: no *.workers.dev URL, no per-version preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Request logs and errors in the dashboard (Workers → boiler-room-map → Logs). Free tier.
+  "observability": { "enabled": true },
+}

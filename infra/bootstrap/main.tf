@@ -1,5 +1,5 @@
-# One-off: the S3 bucket that stores Terraform state for every other stack (infra/web now, the
-# data platform later). Chicken and egg: the first apply ran with local state (the bucket didn't
+# One-off: the S3 bucket that stores Terraform state for every other stack (account, pipeline,
+# edge). Chicken and egg: the first apply ran with local state (the bucket didn't
 # exist yet), then the state was migrated into the bucket itself (backend block below).
 #
 #   terraform -chdir=infra/bootstrap init "-backend-config=backend.hcl"
@@ -79,5 +79,5 @@ resource "aws_s3_bucket_lifecycle_configuration" "state" {
 
 output "state_bucket" {
   value       = aws_s3_bucket.state.bucket
-  description = "Put this in infra/web/backend.hcl"
+  description = "Put this in each stack's backend.hcl"
 }

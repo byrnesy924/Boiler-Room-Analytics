@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars (gitignored).
+cloudflare_account_id = "<32-hex-character account id>"

@@ -1,9 +1,9 @@
 @import 'tailwindcss';
 
 /* Design tokens. Tailwind v4 turns each --color-* into utilities (bg-bg, text-muted, ...) that
-   read the variable, so a theme only redefines the variables. Dark is the default; light
-   follows the system preference, or data-theme on <html> (set by useTheme) when chosen. Canvas colours live in
-   src/graph/style.ts; bg, surface, fg and muted must match it (style.test.ts checks). */
+   read the variable, so a theme only redefines the variables. Dark is the default, whatever the
+   system preference; light applies only via data-theme on <html> (set by useTheme). Canvas colours
+   live in src/graph/style.ts; bg, surface, fg and muted must match it (an e2e test checks). */
 @theme {
   --color-bg: #0b0d10;
   --color-surface: #14171c;
@@ -14,20 +14,7 @@
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* Light tokens: on a light-preferring system before any choice (first paint, no script needed),
-   or when chosen. A stored "dark" choice wins over the system via the :not() guard. */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme='dark']) {
-    --color-bg: #f5f6f8;
-    --color-surface: #ffffff;
-    --color-fg: #1b1f24;
-    --color-muted: #5b6470;
-    --color-border: #d8dde4;
-    --color-accent: #1f6fc4;
-    color-scheme: light;
-  }
-}
-
+/* Light tokens: only when the viewer has chosen light. */
 :root[data-theme='light'] {
   --color-bg: #f5f6f8;
   --color-surface: #ffffff;

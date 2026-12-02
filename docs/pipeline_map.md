@@ -34,8 +34,18 @@ cd web; npm run data:sync; npm run dev -- --mode published
 | Roll back | `uv run python -m src.publish_graph rollback <graphVersion>` | `rolled back to …` |
 | Front end | `cd web; npm run data:sync; npm run dev -- --mode published` | the map loads; the chat's graph version is the live one |
 
-`--target s3` needs `BRA_PUBLIC_BUCKET`, `BRA_PRIVATE_BUCKET` and
-`BRA_CLOUDFRONT_DISTRIBUTION_ID` set (Phase 2 creates them).
+`--target s3` writes public files to Cloudflare R2 and private ones to AWS S3. Set, once per
+terminal (values from `terraform output`):
+
+```powershell
+$env:AWS_PROFILE        = "bra-admin"                                         # private bucket (AWS SSO)
+$env:BRA_PRIVATE_BUCKET = terraform -chdir=infra/pipeline output -raw private_bucket
+$env:BRA_PUBLIC_BUCKET  = terraform -chdir=infra/edge output -raw graph_bucket
+$env:BRA_R2_ENDPOINT    = terraform -chdir=infra/edge output -raw r2_endpoint
+# R2 keys: profile [r2] in ~/.aws/credentials (override with BRA_R2_PROFILE)
+```
+
+The site picks up a new graph within about a minute (`latest.json` is cached for 60 s).
 
 ## Mind map
 ```mermaid

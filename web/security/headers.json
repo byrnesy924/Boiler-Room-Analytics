@@ -1,5 +1,5 @@
 {
-  "$comment": "Single source for the site's security headers: read by infra/web (CloudFront response headers policy) and by vite.config.ts (vite preview, which the CSP e2e test runs against). connect-src gets the chat API origin appended in Terraform once it exists (stage 7).",
+  "$comment": "Single source for the site's security headers: turned into Cloudflare's _headers file at build time (production) and read by vite.config.ts (vite preview, which the CSP e2e test runs against). connect-src gets the chat API origin appended once it exists (Phase 4).",
   "contentSecurityPolicy": {
     "default-src": ["'self'"],
     "script-src": ["'self'"],

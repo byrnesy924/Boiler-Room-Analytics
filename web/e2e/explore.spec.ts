@@ -97,29 +97,30 @@ const expectedTokens = (theme: ThemeName) => ({
   surface: PALETTES[theme].hoverSurface,
 });
 
-test('theme follows the system, toggles, persists, and matches the canvas palette', async ({
+test('theme defaults to dark, toggles, persists, and matches the canvas palette', async ({
   page,
 }) => {
+  // A light system preference must not change the default.
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   await expect(search(page)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await domTokens(page)).toEqual(expectedTokens('dark'));
+
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await domTokens(page)).toEqual(expectedTokens('light'));
 
-  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  // A stored "dark" must beat the light system preference in CSS too.
-  expect(await domTokens(page)).toEqual(expectedTokens('dark'));
-
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
 test('light theme has no axe violations, with the panel and legend open', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/?node=Ben%20UFO');
   await expect(panelHeading(page)).toHaveText('Ben UFO');
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await page.getByText('Legend').click();
   await expect(page.getByText('Other communities')).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

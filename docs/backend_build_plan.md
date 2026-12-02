@@ -84,27 +84,44 @@ manifests and lineage · contract tests · `moto` (fake AWS for tests) · storag
 
 ---
 
-## Phase 2: Storage and static hosting (~$0–1/month)
-**Goal:** the site and graph live on the internet behind CloudFront; the layout state is backed up.
+## Phase 2: Storage and static hosting (~$0/month)
+**Goal:** the site and graph live on the internet at `https://map.deepsets.io`; the layout state is backed up.
+
+**Change of plan (2026-12-02):** AWS refused to verify the account for CloudFront (usage too
+low). Serving moves to **Cloudflare** (free plan); everything else stays on AWS. Decided:
+Workers static assets for the site, **R2** for the graph (S3-compatible: `publish_graph` reuses
+`S3Storage`), one Worker so `/graph/*` is same origin (A1: no CORS, CSP unchanged), Cloudflare
+DNS for `deepsets.io` (replaces Route 53). The AWS CloudFront draft is torn down (2.3); git keeps it.
 
 **Concepts:** S3 buckets, keys, bucket policies · Block Public Access · versioning and
-noncurrent versions · lifecycle rules · encryption at rest (SSE-S3) · CloudFront distribution,
-origins, behaviours, cache policies · origin access control (OAC) · `Cache-Control` and
-invalidations · ACM certificates and Route 53 (optional).
+noncurrent versions · lifecycle rules · encryption at rest (SSE-S3) · DNS zones, nameservers and
+delegation · edge caching and `Cache-Control` · Workers (code at the edge), bindings, static
+assets · R2 and S3 API compatibility · scoped API tokens · free-tier limits and budget alerts.
+
+**Free-tier safety:** Workers Free cannot bill: over 100,000 Worker requests/day returns error
+1027 until midnight UTC (static asset requests are free and unlimited and don't run the Worker).
+R2 is the only billable part (free: 10 GB-month, 10M reads, 1M writes; no egress fees); a
+Cloudflare **budget alert** emails on any usage-based spend. The Worker caches graph files at the
+edge so most visits never read R2.
 
 | # | Step | Who |
 |---|---|---|
-| 2.1 | Private bucket module: Block Public Access, versioning, SSE-S3, lifecycle (delete noncurrent versions after 90 days), `prevent_destroy` lifecycle guard. | [Agent] drafts, [Together] read plan, [You] apply |
-| 2.2 | **Back up `layout_state.json` immediately** to `web-state/<current>/`. Upload it twice and list object versions to see versioning work. | [You] |
-| 2.3 | Site bucket and public (graph) bucket: both private, readable only by CloudFront. | [Agent] drafts, [You] apply |
-| 2.4 | CloudFront: one distribution; origins site bucket (`/*`) and public bucket (`/graph/*`); OAC; compression on; managed caching policy; security response headers; `index.html` short cache, hashed assets long cache. | [Agent] drafts, [Together] walk through every behaviour in the plan, [You] apply |
-| 2.5 | First deploy: `npm run build -- --mode published` (loads `/graph/v1/latest.json`), `aws s3 sync dist/ s3://<site-bucket> --delete`; publish the graph with `src/publish_graph.py` to the real bucket. | [You] |
-| 2.6 | Verify: `curl -I` the graph file and `latest.json` (check `cache-control`, `content-encoding`, `x-cache: Hit from cloudfront` on the second request); the direct S3 URL returns 403. | [Together] |
-| 2.7 | Optional custom domain: ACM certificate in `us-east-1` (free), Route 53 hosted zone ($0.50/month). | [You] decide, [Agent] drafts |
-| 2.8 | Check CloudFront's flat-rate Free plan terms; adopt it if it fits (may include basic WAF rate limiting). | [Together] |
+| 2.1 | ✅ Private bucket in a new `infra/pipeline` stack (own state; later holds scraper/pipeline resources): HTTPS-only bucket policy, Block Public Access, versioning, SSE-S3, lifecycle (delete noncurrent versions after 90 days), `prevent_destroy` lifecycle guard. | [Agent] drafts, [Together] read plan, [You] apply |
+| 2.2 | ✅ **Back up `layout_state.json` immediately** to `web-state/<current>/`. Upload it twice and list object versions to see versioning work. | [You] |
+| 2.3 | ✅ Tear down the partial AWS `infra/web` apply (two empty buckets, OAC, headers policy): `terraform destroy`, then remove the stack. | [You] destroy, [Agent] removes files |
+| 2.4 | ✅ Cloudflare account: MFA, payment method (needed to enable R2), **budget alert** (Billing → Billable Usage, $1), Terraform API token scoped to: Zone Edit + DNS Edit (account's zones), Workers R2 Storage Edit. | [You], [Agent] guides |
+| 2.5 | ✅ `infra/edge` (Cloudflare provider, state in the same S3 bucket): zone `deepsets.io`, R2 bucket `boiler-room-graph`. (Done 2026-12-02: the token couldn't create zones or edit zone settings, so the zone was made in the dashboard and imported; Always Use HTTPS and min TLS 1.2 set by hand, recorded in `main.tf`.) Then switch nameservers at Porkbun (DNSSEC off first) and wait for the zone to go **active**. | [Agent] drafts, [Together] read plan, [You] apply and switch |
+| 2.6 | ✅ Worker (`web/worker/`) + `web/wrangler.jsonc`: static assets from `dist/` (`.assetsignore` drops the local `data/` and `graph/` copies), `run_worker_first` for `/graph/*` only, R2 binding, edge cache for graph files, security headers via `_headers` generated from `web/security/headers.json`, custom domain `map.deepsets.io`. Test locally with `wrangler dev`. | [Agent] writes, [Together] review, [You] run |
+| 2.7 | ✅ (first R2 publish `20261130T190432Z-d423a3b3`, 2026-12-02) `publish_graph --target s3` writes the graph to R2 (boto3 client with the R2 endpoint; no CDN invalidation needed) and state/manifest to the AWS private bucket. R2 API token scoped to the one bucket, Object Read & Write. | [Agent] writes + tests, [You] create the token |
+| 2.8 | First deploy: `npm run build -- --mode published`, `npm run deploy` (`wrangler deploy`); `uv run python -m src.refresh_web_graph --target s3`. | [You] |
+| 2.9 | Verify: `curl.exe -sI` `latest.json` and the graph file (`cache-control`, `content-encoding`, `X-Graph-Cache: HIT` on the second request (set by the Worker), security headers); the R2 bucket has no public URL; the site draws the map. | [Together] |
 
-**Check:** the site loads from the CloudFront URL and draws the map; Cost Explorer shows ~$0 after a few days.
-**Done when:** you can explain OAC, why the graph file is cached forever while `latest.json` isn't, and why the site has its own bucket.
+**Pre-launch (2026-12-02):** every response carries `X-Robots-Tag: noindex, nofollow` and
+`robots.txt` blocks `/graph/`. **At launch:** remove `robotsTag` in `web/security/securityHeaders.ts`
+(keep the `/graph/` rule) and check 1001tracklists' terms on republishing derived data.
+
+**Check:** `https://map.deepsets.io` draws the map; Cloudflare's billable usage shows $0; AWS Cost Explorer ~$0.
+**Done when:** you can explain nameserver delegation, why the graph file is cached forever while `latest.json` isn't, why `/graph/*` runs the Worker but `/assets/*` doesn't, and what happens if the free tier is exceeded.
 
 ---
 
@@ -215,10 +232,20 @@ Define and implement the graph journey from raw data to published graph. The pub
 Before:
 - Raw csv -> clean into parquet -> (export) convert to JSON -> copy onto the web
 Now:
+- Idempotency: running the publishing steps on the same graph produces the same graph, which can be validated
 - Raw csv -> clean and quality checks -> silver layer with runID. Old data is not overwritten, it is immutable.
-- export graph with Version and manifest
+- export graph with Version and manifest; graph has a content hash and file hash
 - publish the graph to an endpoint (graph/v1/<graph_version>.json + latest.json)
 - Browser follows the latest.json (its a pointer) and will get the most recent graph
 Single command for these steps: `src/refresh_web_graph.py` 
 
 - Manifest records lineage
+
+Phase 2:
+- Couldn't use cloudfront with AWS, so went with Cloud flare
+- Replaced original Porkbun DNS with Cloud flare edge node
+- Set up R2 DB instead of S3 for Cloud flare
+- Set up workers on cloudflare - get graph from back end to load for the user
+  - Worker runs on /graph/\*, but not on /assets/\*
+- Latest.json has a pointer that is cached in the browser for 60s (so on refresh it is always refreshed by the user)
+  - Cloudflare caching of the graph is 1 year (edge node cache)

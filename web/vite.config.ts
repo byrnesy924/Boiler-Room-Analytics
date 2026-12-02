@@ -1,27 +1,38 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import security from './security/headers.json' with { type: 'json' };
+import { headersFile, securityHeaders } from './security/securityHeaders';
 
-// The production security headers (also applied by CloudFront, infra/web) on `vite preview`, so
-// the CSP e2e test checks the real build under the real policy. Not on the dev server: its hot
-// reload injects inline scripts that this CSP rightly blocks.
-const csp = Object.entries(security.contentSecurityPolicy)
-  .map(([name, values]) => `${name} ${values.join(' ')}`)
-  .join('; ');
-const previewHeaders = {
-  'Content-Security-Policy': csp,
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': security.referrerPolicy,
-  'Permissions-Policy': security.permissionsPolicy,
-};
+// The production security headers on `vite preview`, so the CSP e2e test checks the real build
+// under the real policy. Not on the dev server: its hot reload injects inline scripts that this
+// CSP rightly blocks.
+
+/**
+ * Files for Cloudflare's static-asset upload (`wrangler deploy` reads dist/):
+ * - `_headers`: security headers on every asset, long cache on hashed assets;
+ * - `.assetsignore`: don't upload the local-dev graph copies Vite carries over from public/
+ *   (the real graph is served from R2 by the Worker at /graph/*).
+ */
+function cloudflareFiles(): Plugin {
+  return {
+    name: 'cloudflare-files',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: '_headers', source: headersFile() });
+      this.emitFile({ type: 'asset', fileName: '.assetsignore', source: 'data/\ngraph/\n' });
+    },
+  };
+}
 
 // Sigma + graphology are split into their own chunk automatically, because GraphCanvas is
 // loaded with a dynamic import() (React.lazy). The page shell paints before they download.
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), cloudflareFiles()],
   build: { target: 'es2022' },
-  preview: { headers: previewHeaders },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  preview: { headers: { ...securityHeaders } },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts', 'worker/**/*.test.ts', 'security/**/*.test.ts'],
+  },
 });

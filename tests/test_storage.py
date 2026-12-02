@@ -5,7 +5,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from src.storage import CloudFrontCdn, LocalStorage, NoCdn, S3Storage, check_key
+from src.storage import LocalStorage, NoCdn, S3Storage, check_key, r2_client
 
 BUCKET = "test-bucket"
 
@@ -109,17 +109,12 @@ def test_local_keeps_metadata_for_tests(tmp_path):
     assert not list(tmp_path.glob("*.tmp"))  # the temp file was renamed away
 
 
-def test_cloudfront_invalidation_request():
-    calls = []
-
-    class FakeCloudFront:
-        def create_invalidation(self, **kwargs):
-            calls.append(kwargs)
-
-    CloudFrontCdn("E123", client=FakeCloudFront()).invalidate(["/graph/v1/latest.json"])
-    (call,) = calls
-    assert call["DistributionId"] == "E123"
-    assert call["InvalidationBatch"]["Paths"] == {"Quantity": 1, "Items": ["/graph/v1/latest.json"]}
+def test_r2_client_targets_the_r2_endpoint(fake_aws_credentials):
+    endpoint = "https://0123abcd.r2.cloudflarestorage.com"
+    client = r2_client(endpoint)
+    assert client.meta.endpoint_url == endpoint
+    assert client.meta.region_name == "auto"
+    assert client.meta.config.request_checksum_calculation == "when_required"
 
 
 def test_no_cdn_records_paths():

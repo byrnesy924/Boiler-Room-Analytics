@@ -17,8 +17,15 @@ Run (``--target local`` writes to ``data/processed/publish/{public,private}/``):
     uv run python -m src.publish_graph rollback <graphVersion>
     uv run python -m src.publish_graph pull-state     # before an export, from Phase 3 on
 
-``--target s3`` reads the bucket names and distribution id from ``BRA_PUBLIC_BUCKET``,
-``BRA_PRIVATE_BUCKET`` and ``BRA_CLOUDFRONT_DISTRIBUTION_ID`` (or the matching flags).
+``--target s3`` writes the public files to Cloudflare R2 and the private ones to AWS S3. Settings
+come from environment variables (or the matching flags):
+
+    BRA_PUBLIC_BUCKET    R2 bucket, served at map.deepsets.io/graph/ (infra/edge: graph_bucket)
+    BRA_R2_ENDPOINT      https://<cloudflare account id>.r2.cloudflarestorage.com (r2_endpoint)
+    BRA_R2_PROFILE       ~/.aws/credentials profile holding the R2 token's keys (default "r2")
+    BRA_PRIVATE_BUCKET   AWS bucket (infra/pipeline: private_bucket); credentials from AWS_PROFILE
+
+Without ``BRA_R2_ENDPOINT`` the public bucket is a plain AWS S3 bucket.
 """
 
 import hashlib
@@ -30,12 +37,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from src.graph_contract import GRAPH_VERSION_RE, ContractError, load_graph, sha8
-from src.storage import CloudFrontCdn, LocalStorage, NoCdn, S3Storage
+from src.storage import LocalStorage, NoCdn, S3Storage, r2_client
 from src.utils.data_loading import PATHS
 
 GRAPH_PREFIX = "graph/v1/"
 POINTER_KEY = f"{GRAPH_PREFIX}latest.json"
-POINTER_URL_PATH = f"/{POINTER_KEY}"  # what CloudFront is asked to invalidate
+POINTER_URL_PATH = f"/{POINTER_KEY}"  # what a CDN would be asked to invalidate
 STATE_PREFIX = "web-state/"
 JSON = "application/json"
 CACHE_IMMUTABLE = "public, max-age=31536000, immutable"  # a version's file never changes
@@ -63,7 +70,7 @@ def sha256(data: bytes) -> str:
 @dataclass(frozen=True)
 class Pointer:
     """``latest.json``: which graph is live. ``url`` is relative to the pointer's own URL, so it
-    works on any host and under any prefix (CloudFront, the dev server, a folder)."""
+    works on any host and under any prefix (Cloudflare, the dev server, a folder)."""
 
     graph_version: str
     sha256: str
@@ -233,12 +240,12 @@ def make_targets(args) -> tuple:
         )
     if not args.public_bucket or not args.private_bucket:
         sys.exit("--target s3 needs BRA_PUBLIC_BUCKET and BRA_PRIVATE_BUCKET (or the flags)")
-    if args.distribution_id:
-        cdn = CloudFrontCdn(args.distribution_id)
-    else:
-        print("WARNING: no CloudFront distribution id; latest.json will not be invalidated")
-        cdn = NoCdn()
-    return S3Storage(args.public_bucket), S3Storage(args.private_bucket), cdn
+    public_client = r2_client(args.r2_endpoint, args.r2_profile) if args.r2_endpoint else None
+    return (
+        S3Storage(args.public_bucket, client=public_client),
+        S3Storage(args.private_bucket),
+        NoCdn(),  # Cloudflare: latest.json's 60 s Cache-Control is the only staleness
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -248,9 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target", choices=["local", "s3"], default="local")
     parser.add_argument("--public-bucket", default=os.environ.get("BRA_PUBLIC_BUCKET"))
     parser.add_argument("--private-bucket", default=os.environ.get("BRA_PRIVATE_BUCKET"))
-    parser.add_argument(
-        "--distribution-id", default=os.environ.get("BRA_CLOUDFRONT_DISTRIBUTION_ID")
-    )
+    parser.add_argument("--r2-endpoint", default=os.environ.get("BRA_R2_ENDPOINT"))
+    parser.add_argument("--r2-profile", default=os.environ.get("BRA_R2_PROFILE", "r2"))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("publish", help="publish data/processed/web/graph.v1.json")
     commands.add_parser("status", help="what is live and what is kept")

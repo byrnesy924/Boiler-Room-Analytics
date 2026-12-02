@@ -363,8 +363,8 @@ The legacy Graphistry pipeline keeps Louvain, so the two no longer give identica
 
 ### 3.4 Theme and polish (done)
 - **Themes.**
-  - Dark and light. Light follows the system preference until the viewer picks one with the header toggle; the pick is stored on the device.
-  - DOM tokens live in `index.css`. They switch on `data-theme`, and also on `prefers-color-scheme` so first paint needs no script.
+  - Dark and light. Dark is the default, whatever the system preference; the viewer can switch with the header toggle, and the pick is stored on the device.
+  - DOM tokens live in `index.css`. Dark is the base; light applies only on `data-theme='light'`.
   - Canvas colours are one `GraphPalette` per theme (`src/graph/style.ts`). A switch recolours the graph in place (`applyPalette`), keeping the camera and the selection.
   - The light categorical steps were validated with the dataviz validator on `#f5f6f8`.
   - An e2e test checks that the CSS tokens match the palette in both themes.
@@ -439,44 +439,44 @@ Built to contract part 6 against recorded streams; the real endpoint arrives in 
   panels open a path spanning the whole map (only in the tiny test fixture) isn't fully framed.
 
 ## Stage 8 in detail: hosting and CI
-**Decisions (2026-11-26):** Terraform (also for the data platform later); London (`eu-west-2`);
-CloudFront default address until a domain is bought (`domain_name` variable; a `.co.uk` is the
-placeholder); GitHub Actions deploys `main` through an OIDC role (no stored AWS keys).
+**Decisions:** Terraform for infrastructure; London (`eu-west-2`) for AWS. Hosting moved from
+CloudFront to **Cloudflare** on 2026-12-02 (AWS would not verify the account for CloudFront;
+backend build plan, Phase 2). Site at `https://map.deepsets.io`.
 
-- **`infra/bootstrap/`**: the S3 bucket for Terraform state (versioned, encrypted, private).
-  Local state; applied once.
-- **`infra/web/`** (state in the bootstrap bucket, `use_lockfile` locking):
-  - private S3 bucket readable only by the distribution (origin access control, bucket policy
-    on `AWS:SourceArn`); CloudFront with HTTPS redirect, HTTP/2+3, gzip/brotli, `PriceClass_100`;
-  - response headers policy: CSP, HSTS (2 years, no preload until a real domain), nosniff,
-    `X-Frame-Options: DENY`, referrer and permissions policies;
-  - optional custom domain (ACM certificate in us-east-1, DNS validation, Route 53 aliases);
-  - GitHub OIDC provider and the deploy role: only `repo:…:environment:production`; may write
-    site files and invalidate, explicitly denied `data/*` and `graph/*`;
-  - account-wide monthly budget ($5) with email alerts at 80% actual / 100% forecast.
-- **Security headers** have one source, `web/security/headers.json`: Terraform builds the CSP from
-  it, and `vite preview` sends the same headers. `e2e/production.spec.ts` (Playwright project
-  `production`) loads the production build under them and fails on any CSP violation.
-- **Cache policy:** `assets/*` (hashed) `immutable`, one year; `index.html` `no-cache` and
-  invalidated on deploy; `data/graph.v1.json` 5 minutes. Deploy uploads assets first and
-  `index.html` last, and never deletes old assets (open tabs may still load them).
-- **Graph data (interim):** `npm run publish:data` uploads `public/data/graph.v1.json` with your
-  own credentials. Replaced by the back end's versioned publishing (backend design, TODO 2).
+- **One Cloudflare Worker** (`web/worker/index.ts`, config `web/wrangler.jsonc`):
+  - static assets from `dist/`, served by Cloudflare's asset handler without running the Worker
+    (free, unlimited); a missing file is a 404 (no SPA fallback: state is in `?node=`);
+  - `/graph/*` only runs the Worker (`run_worker_first`): it reads `graph/v1/<name>.json` from
+    the R2 bucket `boiler-room-graph` (binding `GRAPH`), passes through the publisher's
+    `Content-Type`/`Cache-Control`, and caches at the edge keyed by path (query strings can't
+    force R2 reads). Same origin, so no CORS and `connect-src 'self'` is enough;
+  - custom domain `map.deepsets.io` (DNS record + certificate created by `wrangler deploy`);
+    no `workers.dev` or preview URLs.
+- **`infra/edge/`** (Terraform, Cloudflare provider): the `deepsets.io` zone and the R2 bucket.
+  `infra/pipeline/` (AWS) holds the private bucket (layout state, lineage).
+- **Security headers** have one source, `web/security/headers.json`, turned into headers by
+  `web/security/securityHeaders.ts`: the build emits Cloudflare's `_headers` file (CSP, HSTS
+  2 years without preload, nosniff, `X-Frame-Options: DENY`, referrer and permissions policies),
+  the Worker adds the same to `/graph/*`, and `vite preview` sends them (minus HSTS).
+  `e2e/production.spec.ts` loads the production build under them and fails on any CSP violation.
+- **Cache policy:** `assets/*` (hashed) `immutable`, one year (`_headers`); `index.html`
+  revalidated (Cloudflare's default for assets); `graph/v1/latest.json` 60 s; versioned graph
+  files one year, immutable. The build emits `.assetsignore` so the local-dev copies in `data/`
+  and `graph/` are never uploaded. Open question: whether a new deploy removes the previous
+  deploy's hashed chunks (an open tab could then fail a lazy load); check after the first deploys.
+- **Graph data:** published by the back end (`src/publish_graph.py --target s3`, see
+  docs/pipeline_map.md). Production builds use `--mode published` (`npm run build:published`).
 - **CI** (`.github/workflows/web.yml`): typecheck, lint, format check, unit tests, build, bundle
   budget (`npm run budget`: entry ≤ 100 KB, any chunk ≤ 80 KB, CSS ≤ 15 KB, all JS ≤ 180 KB gzip),
-  Playwright with axe on Chromium (Edge locally). Pushes to `main` then deploy the tested `dist`.
+  Playwright with axe on Chromium (Edge locally). Deploying from CI is backend build plan Phase 3.
 
 **Runbook**
-1. Bootstrap: `terraform -chdir=infra/bootstrap init`, `plan`, `apply`.
-2. Web: copy `backend.hcl.example` → `backend.hcl` (bucket from step 1) and
-   `terraform.tfvars.example` → `terraform.tfvars`; `terraform -chdir=infra/web init
-   -backend-config=backend.hcl`, then `plan -out=web.tfplan` and `apply web.tfplan`.
-3. GitHub: environment `production` with variables `SITE_BUCKET`, `DISTRIBUTION_ID`,
-   `DEPLOY_ROLE_ARN`, `SITE_URL` (from `terraform -chdir=infra/web output`).
-4. Data: `npm run data:sync`, then `npm run publish:data` (needs `SITE_BUCKET`, `DISTRIBUTION_ID`).
-5. Deploy: push to `main`, or locally `npm run build` then `npm run deploy`.
-6. Teardown: `terraform -chdir=infra/web destroy` (empties the site bucket); the bootstrap
-   bucket is protected by `prevent_destroy` (see its file header).
+1. Infrastructure: `infra/bootstrap`, `infra/account`, `infra/pipeline`, `infra/edge` (each:
+   copy `backend.hcl.example` → `backend.hcl`, `init "-backend-config=backend.hcl"`, `plan`,
+   `apply`). `infra/edge` needs `CLOUDFLARE_API_TOKEN`.
+2. Data: `uv run python -m src.refresh_web_graph --target s3` (docs/pipeline_map.md).
+3. Site: `npm run deploy` (builds with `--mode published`, then `wrangler deploy`; first time
+   `npx wrangler login`). Local check of the Worker: `npm run worker:dev`.
 
 ## Front end ↔ back end contract
 **Kept identical in `docs/front_end_design.md` and `docs/backend_deisgn.md`; change both

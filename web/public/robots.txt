@@ -1,0 +1,4 @@
+# Pre-launch: pages carry X-Robots-Tag: noindex (security/securityHeaders.ts), which crawlers
+# only see if they may fetch them, so pages stay allowed. The graph data is not for crawlers.
+User-agent: *
+Disallow: /graph/

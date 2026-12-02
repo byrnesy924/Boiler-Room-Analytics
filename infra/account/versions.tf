@@ -1,5 +1,5 @@
 # Account-wide guardrails: budgets now; later the GitHub OIDC provider and billing alarms.
-# Kept apart from infra/web so tearing down the site never removes the cost alarms.
+# Kept apart from the other stacks so tearing down the site never removes the cost alarms.
 #
 #   terraform -chdir=infra/account init "-backend-config=backend.hcl"
 #   terraform -chdir=infra/account plan "-out=account.tfplan"

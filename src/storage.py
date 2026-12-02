@@ -10,7 +10,6 @@ metadata. Keys here are always ``/``-separated, never start with ``/``, and neve
 """
 
 import os
-import time
 from pathlib import Path
 from typing import Protocol
 
@@ -79,8 +78,9 @@ class LocalStorage:
 
 
 class S3Storage:
-    """One S3 bucket. Credentials come from the environment (SSO profile locally, the OIDC
-    role in CI), never from code."""
+    """One S3 bucket, or any S3-compatible store such as R2 (pass ``client=r2_client(...)``).
+    Credentials come from the environment (SSO profile locally, the OIDC role in CI), never from
+    code."""
 
     def __init__(self, bucket: str, client=None):
         self.bucket = bucket
@@ -116,7 +116,9 @@ class Cdn(Protocol):
 
 
 class NoCdn:
-    """No CDN (local development): records what would have been invalidated."""
+    """No invalidation: local development, and Cloudflare (the edge keeps ``latest.json`` for
+    its 60 s ``Cache-Control`` only, so a new version shows within about a minute). Records what
+    would have been invalidated."""
 
     def __init__(self):
         self.invalidated: list[str] = []
@@ -125,18 +127,24 @@ class NoCdn:
         self.invalidated.extend(paths)
 
 
-class CloudFrontCdn:
-    """CloudFront invalidations. The first 1,000 paths a month are free; we send one per publish."""
+def r2_client(endpoint: str, profile: str | None = None):
+    """An S3 client for Cloudflare R2, which speaks the S3 API: pass it to ``S3Storage``.
 
-    def __init__(self, distribution_id: str, client=None):
-        self.distribution_id = distribution_id
-        self.client = client or boto3.client("cloudfront")
+    ``endpoint`` is ``https://<cloudflare account id>.r2.cloudflarestorage.com``. Credentials come
+    from an AWS-style profile (``~/.aws/credentials``) holding the R2 token's access key, kept
+    apart from the AWS SSO profile; ``None`` uses the environment's default credentials.
+    """
+    from botocore.config import Config
 
-    def invalidate(self, paths: list[str]) -> None:
-        self.client.create_invalidation(
-            DistributionId=self.distribution_id,
-            InvalidationBatch={
-                "Paths": {"Quantity": len(paths), "Items": paths},
-                "CallerReference": f"publish-{time.time_ns()}",  # must be unique per request
-            },
-        )
+    session = boto3.Session(profile_name=profile)
+    return session.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name="auto",  # R2 has no AWS regions; "auto" is its documented value
+        # Newer boto3 adds integrity checksums to every request by default; R2 doesn't accept
+        # all of them, so only send them where the API requires it (Cloudflare's advice).
+        config=Config(
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
+    )

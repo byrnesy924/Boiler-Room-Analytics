@@ -201,21 +201,39 @@ def test_failed_upload_leaves_latest_json_untouched(env):
     class FailingStorage(LocalStorage):
         """put() fails for graph files, as if the network dropped during upload."""
 
-        def put(
-                self, key: str, data: bytes, **kwargs
-            ):
+        def put(self, key: str, data: bytes, **kwargs):
             # Fail if key not correct
             if key.startswith(pg.GRAPH_PREFIX) and key != pg.POINTER_KEY:
                 raise OSError("upload-failure")
             return super().put(key, data, **kwargs)
 
     env["public"] = FailingStorage(env["public"].root)  # use root as failing path
-    
-    
+
     with pytest.raises(OSError, match="upload-failure"):
-        do_publish(env, variant=1, stamp="20260201T000000Z")  # PAss new variant through to change graph
+        do_publish(
+            env, variant=1, stamp="20260201T000000Z"
+        )  # PAss new variant through to change graph
 
     second_version = pg.read_pointer(env["public"]).graph_version
     assert first_version == second_version
     assert len(env["cdn"].invalidated) == 1
-                
+
+
+def test_s3_target_puts_public_files_on_r2_and_private_on_aws(monkeypatch):
+    for name, value in {
+        "AWS_ACCESS_KEY_ID": "testing",
+        "AWS_SECRET_ACCESS_KEY": "testing",
+        "AWS_DEFAULT_REGION": "eu-west-2",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    endpoint = "https://0123abcd.r2.cloudflarestorage.com"
+    args = type("Args", (), {})()
+    args.target, args.public_bucket, args.private_bucket = "s3", "graph", "private"
+    args.r2_endpoint, args.r2_profile = endpoint, None
+
+    public, private, cdn = pg.make_targets(args)
+
+    assert public.client.meta.endpoint_url == endpoint
+    assert "amazonaws.com" in private.client.meta.endpoint_url
+    assert isinstance(cdn, NoCdn)
