@@ -5,8 +5,19 @@
 # The graph itself goes to Cloudflare R2 with a separate, scoped R2 token (a GitHub secret).
 
 locals {
-  github_repository  = "byrnesy924/deepsets.io" # renamed from Boiler-Room-Analytics 2026-12-04
+  # GitHub's OIDC `sub` names the owner and repo together with their immutable numeric ids:
+  #   repo:<owner>@<owner id>/<repo>@<repo id>:environment:<environment>
+  # (read from CloudTrail, 2026-12-04). The ids never change, so a repo deleted and re-created
+  # under the same name, by anyone, can't match. A rename changes only the name parts.
+  github_owner       = "byrnesy924"
+  github_owner_id    = "89000131"
+  github_repo        = "deepsets.io" # renamed from Boiler-Room-Analytics 2026-12-04
+  github_repo_id     = "888311615"
   github_environment = "production"
+  github_sub = join("", [
+    "repo:${local.github_owner}@${local.github_owner_id}/",
+    "${local.github_repo}@${local.github_repo_id}:environment:${local.github_environment}",
+  ])
 }
 
 # Created by infra/account (one per AWS account); looked up here by its URL.
@@ -34,7 +45,7 @@ data "aws_iam_policy_document" "publisher_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${local.github_repository}:environment:${local.github_environment}"]
+      values   = [local.github_sub]
     }
   }
 }

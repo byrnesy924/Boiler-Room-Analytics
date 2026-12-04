@@ -4,26 +4,85 @@ every file it writes, and which checks run. Companion to `docs/backend_deisgn.md
 `docs/backend_build_plan.md` (build steps). **Status** marks what exists today vs. what a later
 plan step adds.
 
-## Runbook: refresh and publish the web graph
-From the repo root, in PowerShell.
+## Runbook: preview, publish the graph, deploy the site
+From the repo root, in PowerShell, unless a step says `cd web`. Three separate things:
 
-**Everything in one command** (`src/refresh_web_graph.py`: clean → silver → export → publish):
+| I want to… | Section | Touches production? |
+|---|---|---|
+| Look at new data, new communities or a new layout before anyone else sees it | A. Preview locally | No (reads the live layout state only) |
+| Put a new graph live at map.deepsets.io | B. Publish the graph | Yes |
+| Put a new version of the website live | C. Deploy the site | Yes |
+
+The graph and the site are independent: publishing a graph never redeploys the site, and a site
+deploy never changes the graph.
+
+### A. Preview locally (nothing goes live)
+Everything below writes only to your laptop: `data/processed/` and the local fake bucket
+`data/processed/publish/`. It does not scrape, and does not run the legacy genre download or
+Graphistry plot (`src.main` does those).
+
+**1. New tracklists?** Clean them into a new silver run (with the data-quality checks):
 ```powershell
-uv run python -m src.refresh_web_graph                       # local fake buckets (data/processed/publish/)
-uv run python -m src.refresh_web_graph --skip-clean          # data unchanged: re-export and publish only
-uv run python -m src.refresh_web_graph --fresh-communities   # every few months (TODO 1)
-uv run python -m src.refresh_web_graph --target s3           # from Phase 3: pulls the live state first
+uv run python -m src.refresh_web_graph --no-publish          # clean → silver → export; stops before publishing
 ```
-It stops at the first failure: a critical silver data-quality check, an export error, or a
-publish check. Unchanged data ends with `unchanged` (nothing republished). It does not scrape,
-and does not run the legacy genre download or Graphistry plot (`src.main` does those).
+No new data: skip this step.
 
-**Then look at it in the browser** (as production will load it, through `latest.json`):
+**2. Start from what is live**, so the preview shows exactly how the live map would change
+(read-only; needs the `--target s3` settings below):
 ```powershell
-cd web; npm run data:sync; npm run dev -- --mode published
+uv run python -m src.publish_graph --target s3 pull-state     # live layout state → data/processed/web/
 ```
 
-**Step by step** (same code; useful when one step needs a rerun or a flag):
+**3. Export and publish to the local fake bucket**, with the change you want to check:
+```powershell
+uv run python -m src.refresh_web_graph --skip-clean                       # new data, same communities and layout
+uv run python -m src.refresh_web_graph --skip-clean --fresh-communities   # recompute communities (every few months, TODO 1)
+uv run python -m src.refresh_web_graph --skip-clean --relayout            # fresh communities AND positions: the map moves
+```
+Note the `graphVersion` it prints (`<time>-<sha8>`) and the stability line (how many artists
+kept their island).
+
+**4. Look at it**, loaded the way production loads it (through `latest.json`):
+```powershell
+cd web; npm run data:sync; npm run dev -- --mode published      # http://localhost:5173
+npm run worker:dev                                               # optional: the real Worker + headers, http://localhost:8787
+```
+(`worker:dev` reads a simulated R2: load the files into it first, see backend build plan step 2.6.)
+
+Not happy? Change the flags and repeat step 3; production is untouched. Happy? Go to B.
+
+### B. Publish the graph (goes live within about 2 minutes)
+**Normal way: GitHub.** Actions → **publish-graph** → Run workflow (on `main`), ticking the
+same boxes you previewed with (`fresh_communities`, `relayout`). It downloads the latest silver
+run from the private bucket, pulls the live layout state, exports, and publishes. The run's
+Summary shows what is live.
+- New data must reach the private bucket first (the workflow only sees what's there):
+  `aws s3 sync data/processed/silver "s3://$env:BRA_PRIVATE_BUCKET/silver/" --exclude "*.tmp"`
+- The export is deterministic: same silver run + same live state + same flags gives the same
+  data, so the `<sha8>` in the Summary matches your preview's. If it differs, something changed
+  in between (stop and compare before trusting it).
+
+**Laptop way** (publishes exactly the files you previewed; use when CI is unavailable):
+```powershell
+uv run python -m src.publish_graph --target s3 publish
+```
+
+Either way: unchanged data ends with `unchanged` (nothing written). A bad graph?
+`uv run python -m src.publish_graph --target s3 rollback <previous graphVersion>`
+(`status` lists the kept versions).
+
+### C. Deploy the site (goes live immediately)
+**Preview first:** `cd web; npm run dev` (fast, with hot reload) or `npm run worker:dev` (the
+production build behind the real Worker and headers).
+
+**Normal way: GitHub.** Merge a pull request into `main`. `.github/workflows/web.yml` runs the
+checks (typecheck, lint, tests, build, bundle budget, Playwright + axe), then deploys with
+`npm run deploy` and smoke-tests the live headers. Pull requests run the checks only.
+
+**Laptop way:** `cd web; npm run deploy` (builds with `--mode published`, then `wrangler deploy`;
+needs `npx wrangler login`). Undo the last deploy: `npx wrangler rollback`.
+
+### Step by step (same code; useful when one step needs a rerun or a flag)
 | Step | Command | Check |
 |---|---|---|
 | Clean → silver | `uv run python -m src.main` (also genres, Graphistry) | prints `Silver run=… (written\|unchanged, reused)` and any quality warnings |
@@ -34,7 +93,8 @@ cd web; npm run data:sync; npm run dev -- --mode published
 | Roll back | `uv run python -m src.publish_graph rollback <graphVersion>` | `rolled back to …` |
 | Front end | `cd web; npm run data:sync; npm run dev -- --mode published` | the map loads; the chat's graph version is the live one |
 
-`--target s3` writes public files to Cloudflare R2 and private ones to AWS S3. Set, once per
+**`--target s3` settings.** `--target s3` reads and writes the real buckets: public files on
+Cloudflare R2, private ones on AWS S3 (`pull-state` and `status` only read). Set, once per
 terminal (values from `terraform output`):
 
 ```powershell
@@ -45,7 +105,8 @@ $env:BRA_R2_ENDPOINT    = terraform -chdir=infra/edge output -raw r2_endpoint
 # R2 keys: profile [r2] in ~/.aws/credentials (override with BRA_R2_PROFILE)
 ```
 
-The site picks up a new graph within about a minute (`latest.json` is cached for 60 s).
+The site picks up a new graph within about 2 minutes (`latest.json` is cached for 60 s at the
+edge, then up to 60 s in the browser).
 
 ## Mind map
 ```mermaid
