@@ -26,7 +26,9 @@ test('keyboard only: search, select, follow a neighbour, close', async ({ page }
   // The header counts appear before the lazy graph chunk; wait for the search box itself.
   await expect(search(page)).toBeVisible();
 
-  // Header first (theme toggle), then the search box.
+  // Header first (Source link, theme toggle), then the search box.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Source' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeFocused();
   await page.keyboard.press('Tab');
