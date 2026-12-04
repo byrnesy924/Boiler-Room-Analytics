@@ -113,8 +113,8 @@ edge so most visits never read R2.
 | 2.5 | ✅ `infra/edge` (Cloudflare provider, state in the same S3 bucket): zone `deepsets.io`, R2 bucket `boiler-room-graph`. (Done 2026-12-02: the token couldn't create zones or edit zone settings, so the zone was made in the dashboard and imported; Always Use HTTPS and min TLS 1.2 set by hand, recorded in `main.tf`.) Then switch nameservers at Porkbun (DNSSEC off first) and wait for the zone to go **active**. | [Agent] drafts, [Together] read plan, [You] apply and switch |
 | 2.6 | ✅ Worker (`web/worker/`) + `web/wrangler.jsonc`: static assets from `dist/` (`.assetsignore` drops the local `data/` and `graph/` copies), `run_worker_first` for `/graph/*` only, R2 binding, edge cache for graph files, security headers via `_headers` generated from `web/security/headers.json`, custom domain `map.deepsets.io`. Test locally with `wrangler dev`. | [Agent] writes, [Together] review, [You] run |
 | 2.7 | ✅ (first R2 publish `20261130T190432Z-d423a3b3`, 2026-12-02) `publish_graph --target s3` writes the graph to R2 (boto3 client with the R2 endpoint; no CDN invalidation needed) and state/manifest to the AWS private bucket. R2 API token scoped to the one bucket, Object Read & Write. | [Agent] writes + tests, [You] create the token |
-| 2.8 | First deploy: `npm run build -- --mode published`, `npm run deploy` (`wrangler deploy`); `uv run python -m src.refresh_web_graph --target s3`. | [You] |
-| 2.9 | Verify: `curl.exe -sI` `latest.json` and the graph file (`cache-control`, `content-encoding`, `X-Graph-Cache: HIT` on the second request (set by the Worker), security headers); the R2 bucket has no public URL; the site draws the map. | [Together] |
+| 2.8 | ✅ (2026-12-02, live at https://map.deepsets.io, `noindex` while pre-launch) First deploy: `npm run build -- --mode published`, `npm run deploy` (`wrangler deploy`); `uv run python -m src.refresh_web_graph --target s3`. | [You] |
+| 2.9 | ✅ (2026-12-04) Verify: `curl.exe -sI` `latest.json` and the graph file (`cache-control`, `content-encoding`, `X-Graph-Cache: HIT` on the second request (set by the Worker), security headers); the R2 bucket has no public URL; the site draws the map. | [Together] |
 
 **Pre-launch (2026-12-02):** every response carries `X-Robots-Tag: noindex, nofollow` and
 `robots.txt` blocks `/graph/`. **At launch:** remove `robotsTag` in `web/security/securityHeaders.ts`
@@ -126,28 +126,59 @@ edge so most visits never read R2.
 ---
 
 ## Phase 3: Publishing automation (~$0)
-**Goal:** publishing and site deploys run from GitHub Actions with no stored AWS keys; rollback rehearsed.
+**Goal:** publishing the graph and deploying the site run from GitHub Actions, not your laptop:
+no stored AWS keys, Cloudflare tokens scoped to one job each, rollback rehearsed.
 
-**Concepts:** OIDC federation · IAM role trust policies vs permission policies · least
-privilege (exact actions on exact ARNs) · CloudTrail · CI workflows.
+**Rewritten for Cloudflare (2026-12-04).** Two clouds, two ways for CI to prove who it is:
+- **AWS (private bucket): OIDC, no stored key.** GitHub signs a short-lived token saying "this is
+  repo X, environment `production`"; AWS trusts that signature and hands back credentials that
+  expire within an hour. Nothing long-lived exists to leak.
+- **Cloudflare (R2 graph, Worker): stored tokens.** Cloudflare doesn't accept GitHub's OIDC
+  tokens, so CI holds API tokens as GitHub **secrets**. Damage from a leak is limited by: one
+  token per job with the narrowest permissions, the `production` environment (only `main` can read
+  its secrets; pull requests from forks never can), separate tokens from your laptop's (revoke one
+  without the other), and a rotation date.
+
+**Concepts:** OIDC federation · IAM trust policies vs permission policies · least privilege
+(exact actions on exact ARNs and prefixes) · GitHub environments, secrets vs variables ·
+token scoping and rotation · CloudTrail and Cloudflare audit logs · CI workflows.
+
+**What CI gets (and nothing more):**
+
+| Job | AWS (OIDC role) | Cloudflare (secret) |
+|---|---|---|
+| Publish graph | `publisher` role: list the private bucket under `silver/` and `web-state/`; get `silver/*` and `web-state/*`; put `web-state/*` | R2 token `ci-publish-graph`: Object Read & Write on `boiler-room-graph` only |
+| Deploy site | none | API token `ci-deploy-site`: Workers Scripts Edit (+ whatever the custom domain needs; found with a dry run) |
 
 | # | Step | Who |
 |---|---|---|
-| 3.1 | Terraform: GitHub OIDC identity provider; `publisher` role trusted only by this repo's `main` branch; policy with exact actions (e.g. `s3:GetObject` on `silver/*`, `s3:PutObject` on `graph/v1/*` and `web-state/*`, `s3:DeleteObject` on `graph/v1/*`, `cloudfront:CreateInvalidation` on the one distribution). | [Agent] drafts, [Together] read each statement, [You] apply |
-| 3.2 | Upload a silver run from your laptop (the clean job's output) so CI has an input. | [You] |
-| 3.3 | Workflow `publish-graph.yml` (manual trigger, inputs `fresh_communities`, `relayout`): read the silver run → export → publish. Role ARN stored as a GitHub variable (not a secret key). | [Agent] drafts, [You] run it |
-| 3.4 | Workflow `deploy-site.yml` on push to `main`: build, `s3 sync` to the site bucket, invalidate `/index.html`. Separate, narrower role. | [Agent] drafts, [You] run it |
-| 3.5 | Find the workflow's `AssumeRoleWithWebIdentity` event in CloudTrail. | [Together] |
-| 3.6 | Rehearse a rollback to the previous version and back; confirm the site follows within ~60 s. | [You] |
-| 3.7 | Calendar reminder: quarterly `--fresh-communities` run (TODO 1). | [You] |
+| 3.1 | ✅ (2026-12-04) Terraform: GitHub OIDC identity provider in `infra/account` (one per AWS account). | [Agent] drafts, [Together] read the plan, [You] apply |
+| 3.2 | ✅ (2026-12-04) Terraform: `publisher` role in `infra/pipeline`. Trust policy: only `repo:byrnesy924/deepsets.io:environment:production` (repo renamed from Boiler-Room-Analytics 2026-12-04), audience `sts.amazonaws.com`. Permission policy: the exact actions in the table above, on the private bucket's ARN and prefixes. | [Agent] drafts, [Together] read every statement, [You] apply |
+| 3.3 | Cloudflare: create the two CI tokens (separate from the laptop ones). Note their expiry dates. | [You], [Agent] guides |
+| 3.4 | GitHub: environment `production` (deployment branches: `main` only). **Secrets:** `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_API_TOKEN`. **Variables** (not secret): `AWS_PUBLISHER_ROLE_ARN`, `BRA_PRIVATE_BUCKET`, `BRA_PUBLIC_BUCKET`, `BRA_R2_ENDPOINT`, `CLOUDFLARE_ACCOUNT_ID`. | [You] |
+| 3.5 | Upload the latest silver run to `silver/cleaned_boiler_room_data/run=<id>/` in the private bucket so CI has an input. | [You] |
+| 3.6 | Workflow `publish-graph.yml` (manual trigger; inputs `fresh_communities`, `relayout`): OIDC login → download the latest silver run → write the R2 keys to a temporary `[r2]` profile → `refresh_web_graph --skip-clean --target s3` (pulls the live layout state first). | [Agent] drafts, [Together] review, [You] run it |
+| 3.7 | Rewrite the deploy job in `.github/workflows/web.yml`: after the quality gates pass on `main`, `npm run deploy` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Quality gates stay on every PR (no secrets needed). | [Agent] drafts, [You] push and watch it |
+| 3.8 | Find the evidence: the workflow's `AssumeRoleWithWebIdentity` event in CloudTrail (who, which repo, when), and the token use in Cloudflare's audit log. | [Together] |
+| 3.9 | Rehearse a rollback: `publish_graph --target s3 rollback <previous>`, watch the site follow within ~2 minutes, then roll forward. Check the old-chunk question from Phase 2 after the second CI deploy. | [You] |
+| 3.10 | Calendar reminders: quarterly `--fresh-communities` run (TODO 1); rotate the Cloudflare tokens before they expire. | [You] |
 
-**Check:** a workflow run publishes a new `graphVersion`; a re-run with no data change publishes nothing.
-**Done when:** you can explain what the trust policy allows and why no access key exists.
+**Check:** a workflow run publishes a new `graphVersion` (or `unchanged` with no data change); a
+push to `main` deploys the site; a PR runs the checks without access to any secret.
+**Done when:** you can explain what the trust policy allows, why the AWS side has no stored key
+but the Cloudflare side does, and what limits the damage if a Cloudflare token leaks.
 
 ---
 
 ## Phase 4: Chat backend (~$0–2/month + LLM tokens, capped)
 **Goal:** contract part 6 is live, streamed, grounded, and unable to overspend.
+
+**To rewrite before starting (hosting moved to Cloudflare, 2026-12-02):** steps 4.5 and 4.7
+assume CloudFront in front of the Lambda (the `/api/*` behaviour, the secret origin header) and
+the graph in S3. Options to decide then: the Worker proxies `/api/*` to the Lambda Function URL
+(same origin, the secret header added by the Worker, streaming passed through), or the browser
+calls the Function URL directly (CORS, `connect-src`). The Lambda reads the graph from R2 (a
+read-only R2 token in SSM) or from a copy in the private bucket.
 
 **Concepts:** Lambda (runtime, handler, cold/warm start, memory, timeout, concurrency) ·
 Function URLs and response streaming · SSE · DynamoDB (partition keys, on-demand, TTL,
@@ -249,3 +280,7 @@ Phase 2:
   - Worker runs on /graph/\*, but not on /assets/\*
 - Latest.json has a pointer that is cached in the browser for 60s (so on refresh it is always refreshed by the user)
   - Cloudflare caching of the graph is 1 year (edge node cache)
+
+Phase 3:
+- OpenID Connect (OIDC) = Authorisation method built on top of OAuth2
+- Built CI/CD Pipeline with Github actions --> AWS trusts Github Action using OICD rather than having a key (currently using a key on my laptop)

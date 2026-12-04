@@ -1,0 +1,105 @@
+# Publish the web graph from GitHub instead of a laptop (backend build plan, step 3.6).
+# Run by hand: Actions > publish-graph > Run workflow (on main).
+#
+#   silver run (AWS private bucket) ─► export (warm-started from the live layout state) ─► publish:
+#     graph file + latest.json ─► Cloudflare R2 (served at map.deepsets.io/graph/)
+#     layout state + manifest  ─► AWS private bucket
+#
+# Credentials: AWS through OIDC (no stored key; role boiler-room-publisher, infra/pipeline);
+# R2 through the scoped `ci-publish-graph` token (environment secrets). Both exist only inside
+# the `production` environment, which only `main` may use.
+# Same data as the live graph -> "unchanged", nothing is written (the publish is idempotent).
+name: publish-graph
+
+on:
+  workflow_dispatch:
+    inputs:
+      fresh_communities:
+        description: Recompute communities from scratch (every few months; layout still warm-starts)
+        type: boolean
+        default: false
+      relayout:
+        description: Ignore the live layout entirely (fresh communities and positions; the map moves)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One publish at a time, and never cancel one half-way (latest.json is written last, but a
+# half-finished run still wastes the work).
+concurrency:
+  group: publish-graph
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Belt and braces: the environment's branch rule already blocks other branches.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://map.deepsets.io
+    permissions:
+      contents: read
+      id-token: write # lets the job request the OIDC token AWS trusts
+    env:
+      BRA_PRIVATE_BUCKET: ${{ vars.BRA_PRIVATE_BUCKET }}
+      BRA_PUBLIC_BUCKET: ${{ vars.BRA_PUBLIC_BUCKET }}
+      BRA_R2_ENDPOINT: ${{ vars.BRA_R2_ENDPOINT }}
+      BRA_R2_PROFILE: r2
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies (exactly uv.lock)
+        run: uv sync --locked --no-dev
+
+      - name: AWS login (OIDC -> one-hour role session)
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_PUBLISHER_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - name: Show the assumed role (proves the OIDC login)
+        run: aws sts get-caller-identity --query Arn --output text
+
+      - name: Download silver runs
+        run: |
+          aws s3 sync "s3://$BRA_PRIVATE_BUCKET/silver/" data/processed/silver/ --only-show-errors
+          # A run counts only once its manifest (the commit marker) exists; fail if there is none,
+          # rather than letting the export fall back to a legacy file CI doesn't have.
+          ls data/processed/silver/cleaned_boiler_room_data/run=*/_manifest.json
+
+      - name: R2 credentials (profile "r2", on this runner only)
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          aws configure set aws_access_key_id "$R2_ACCESS_KEY_ID" --profile r2
+          aws configure set aws_secret_access_key "$R2_SECRET_ACCESS_KEY" --profile r2
+          aws configure set region auto --profile r2
+
+      - name: Pull live layout state, export, publish
+        env: # inputs via env, never pasted into the script (avoids script injection)
+          FRESH_COMMUNITIES: ${{ inputs.fresh_communities }}
+          RELAYOUT: ${{ inputs.relayout }}
+        run: |
+          args=(--skip-clean --target s3)
+          if [[ "$FRESH_COMMUNITIES" == "true" ]]; then args+=(--fresh-communities); fi
+          if [[ "$RELAYOUT" == "true" ]]; then args+=(--relayout); fi
+          uv run python -m src.refresh_web_graph "${args[@]}"
+
+      - name: What is live now
+        if: always()
+        run: |
+          {
+            echo '### Published graph'
+            echo '```json'
+            uv run python -m src.publish_graph --target s3 status
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

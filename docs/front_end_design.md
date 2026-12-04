@@ -468,7 +468,9 @@ backend build plan, Phase 2). Site at `https://map.deepsets.io`.
   docs/pipeline_map.md). Production builds use `--mode published` (`npm run build:published`).
 - **CI** (`.github/workflows/web.yml`): typecheck, lint, format check, unit tests, build, bundle
   budget (`npm run budget`: entry ≤ 100 KB, any chunk ≤ 80 KB, CSS ≤ 15 KB, all JS ≤ 180 KB gzip),
-  Playwright with axe on Chromium (Edge locally). Deploying from CI is backend build plan Phase 3.
+  Playwright with axe on Chromium (Edge locally). A push to `main` that passes them deploys
+  (`npm run deploy` with the `production` environment's `CLOUDFLARE_API_TOKEN`), then smoke-tests
+  the live headers. The graph is published separately (`.github/workflows/publish-graph.yml`).
 
 **Runbook**
 1. Infrastructure: `infra/bootstrap`, `infra/account`, `infra/pipeline`, `infra/edge` (each:
