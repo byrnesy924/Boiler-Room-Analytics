@@ -170,3 +170,22 @@ src/boiler_room_analytics.egg-info
 # Local claude setup
 .claude/settings.local.json
 CLAUDE.local.md
+# Web front end (web/)
+web/node_modules/
+web/dist/
+web/public/data/
+# Copied from the local fake bucket by `npm run data:sync`
+web/public/graph/
+!web/src/lib/
+web/test-results/
+# wrangler dev's local state (simulated R2) and cache
+web/.wrangler/
+web/playwright-report/
+
+# Terraform (infra/). The provider lock file (.terraform.lock.hcl) IS committed.
+infra/**/.terraform/
+*.tfstate
+*.tfstate.*
+infra/**/terraform.tfvars
+infra/**/backend.hcl
+infra/**/*.tfplan

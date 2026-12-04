@@ -1,4 +1,6 @@
 # Boiler-Room-Analytics
+Major TODO: Rename to deepsets, The map is the Set Map, and the AI is The Selector.
+
 This repository contains a Community Analysis of the music played in Boiler Room DJ sets over time. In the future, I intent to mine out the genre of each community with NLP techniques.
 
 Click on the graphic below to check out and interact the network of artists
@@ -13,8 +15,8 @@ Click on the graphic below to check out and interact the network of artists
 # Tech Stack
 W.I.P as of 2026-11-20. Below is yet to be determined. In general, the goal is to do as much heavy lifting as possible offline and with the backend.
 
-**Front End and Graph Rendering**
-- Vite for front end build w/ Tailwind CSS
+**Front End and Graph Rendering** (in [web/](web/); plan in [docs/front_end_design.md](docs/front_end_design.md))
+- Vite + React + TypeScript for front end build w/ Tailwind CSS
 - Graphology + Sigma.js for rending graph
   - Alternative to use cosmos.gl if the graph grows in size
 
@@ -69,21 +71,69 @@ The [genre script](src/genre_download_script.py) searches each unique (artist, t
 #### 4. Graph Aanlytics
 The graph has one node per artist name and four typed, weighted edge types: `played` (DJ → artist/remixer), `remixed` (remixer → artist), `collab` and `b2b` (see [docs/graph_schema.md](docs/graph_schema.md)). I've used NetworkX for identifying the Louvain communities within the graph (weighted, seeded with `SEED` from [src/config.py](src/config.py)), and Graphistry for visualisation. In my experiences, graphistry can visualise large graphs better than most python specific graph analytics packages, although the aesthetic of Graphistry can be underwhelming. In the future, I want to attempt the viualisation again with Neo4J. 
 
+## V1.0 Acceptance Criteria
+- Web scraper module
+  - Runs with AWS glue or lambda jobs etc.
+  - LLM adjustment of artist names and songs / intelligent extraction
+- Modern front end
+- Live website
+- Basic LLM chat feature live
+  - Stretch goal: Full GraphRAG capability  
+
 ## TODO List
-0. Set up Claude Code to improve speed of development
-    - Read and review Data Engineering skill
-    - Create front end engineer skill
 1. Create AWS Infrastructure to improve crawler and access to data
   - Add Mixmag crawler
   - Add Hoer crawler etc.
-2. Change front end to sleek, Django/website ready visualisation
-3. Greatly improve ability to graph / resources required
+2. ~~Change front end to sleek, Django/website ready visualisation~~ Done: 1.0 of front end complete
+3. ~~Greatly improve ability to graph / resources required~~ Done: Graph not rendered in browser but published by back end
 4. Develop GraphRAG solution
 5. ~~Change edges to contain meaning (artist played this persons song)~~ Done: edges are typed (`played`, `remixed`, `collab`, `b2b`) and weighted; see docs/graph_schema.md
 6. Improve data principles: sets should have IDs, artists should have ID, etc.
 7. Consider using a local LLM or Claude LLM calls to merge artists
 8. Finish the genre search (the two known bugs — `None` ArtistIDs and non-400 Spotify errors — are fixed; still needs a live run, and genres still need to reach the graph: Known Issue 14)
 9. Capture featured artists (`feat.` / `ft.`) as track metadata (e.g. a `FeaturedArtist` column per track) instead of treating them as remixers, and decide how they appear in the graph (Known Issue 16)
+10. **Add a date filter to the front end** (show only sets within a date range). Needs back-end support: aggregated edges carry no dates, so the back end must either recompute weighted edges (and ideally layout/communities) for a requested range, or export per-period edge weights the front end can sum. See docs/front_end_design.md, stage 4.
+11. ~~Recompute the web graph's communities from scratch every few months (back end, scheduled): `uv run python -m src.export_web_graph --fresh-communities`. Normal refreshes warm-start Leiden from the previous membership so the map stays stable, but warm-started communities slowly drift from what a fresh detection would find. See docs/backend_deisgn.md.~~ Done: Capability built
+  - 11.a: Set up infra to run recompute and republish following scrapers
+12. **Rebuild the front end for scale before the dataset grows** (front-end stage 5; do this when the new scrapers land, not before). The current front end downloads and draws the whole graph at once, which is fine at ~10k artists but not at the ~100k expected once more sources are scraped. Needed: load an overview first and fetch each community's detail as the user zooms in (tiered loading), a compact contract v2 (columnar/binary instead of JSON objects), a frame-rate check at 10x synthetic scale, and possibly a faster renderer (cosmos.gl). See docs/front_end_design.md, stage 5.
+
+Items 13-19 come from a back end code review of `src/` (2026-11-30). Behaviour was checked with synthetic inputs or by reading the code; how often each affects the real data has not been measured.
+14. **Fix data corruption in scraping, cleaning and the graph**
+    - Open scraper cache files with an explicit UTF-8 encoding. The Windows default (cp1252) turns some characters into `?` (names that become all `?` are then discarded) and garbles UTF-8 files. Re-read or re-scrape affected pages.
+    - Add word boundaries to the remix cleanup: `Dubfire` becomes `fire`, `The Editors` becomes `The ors`. `(Live)` and `(Joe's VIP)` also become remixers.
+    - Stop truncating track names: everything up to the *last* `- ` is removed.
+    - Review fuzzy merging: distinct names can score above 80 (e.g. `Mark Broom` / `Mark Bloom`), merges chain, and a `never` override only warns if the pair is still linked through a third name.
+    - Count one track once per edge when the artist is also the remixer, or two spellings in a row merge into one name.
+    - Fix name splitting: two spaces after `&` split `Echo &  The Bunnymen`, and `A, B` and `A vs B` are not split (for `feat.` see item 9).
+    - Apply the mojibake fixes to `TrackName`, and therefore to remixer names.
+15. **Make the scrapers reliable**
+    - Handle non-200 responses and failed 429 retries instead of silently producing no tracks; cache successful retries; do not cache captcha pages.
+    - Remove the `status_code = -1` override, which forces the old saved index so new sets are never found.
+    - Stop sets with identical titles sharing one cache file (relates to item 6).
+    - In the livetracklist scraper, tighten the URL regex (it matches any URL containing `room`) and check response status.
+    - Tighten the row-count quality gate: only a drop of more than 50% blocks a run, so a large partial scrape failure can be published.
+16. **Fix export and publishing**
+    - Stop rounding drift changing `graphVersion` on unchanged data, which defeats the "identical data, skip publish" check ([src/web_layout.py](src/web_layout.py)).
+    - Make `rollback` check that the file's internal version matches the one requested.
+    - Validate the layout state properly before publishing (`[]` is currently accepted).
+    - Before reporting "unchanged", check that the live graph file exists.
+    - Catch bad keys, non-UTF-8 state and AWS errors, and retry a failed CDN invalidation (the pointer has already moved, and a rerun reports "unchanged").
+    - Harden the graph validator ([src/graph_contract.py](src/graph_contract.py)): reject `NaN` coordinates, non-object edges, unknown edge types and negative weights, and never raise on malformed input.
+    - Write the graph, layout state and manifest atomically.
+17. **Fix pipeline behaviour**
+    - Only call `plt.show()` when visualisation is wanted; it can block `refresh_web_graph`.
+    - Move `logging.basicConfig` out of imported modules: `main.log` is never created and `Spotify_genre_data.log` is overwritten each run.
+    - Save the genre-enriched table in `src/main.py`, which currently discards it (relates to item 8 and Known Issue 14).
+18. **Minor fixes**
+    - Run `git_revision` in the project root, not the current directory.
+    - Make the silver content hash distinguish `1` from `"1"` in object columns.
+    - Add an override for a legitimate large drop in rows, which currently blocks every silver write.
+    - Handle an entirely empty `Artist` or `DJ` column so the quality checks can report it instead of cleaning crashing.
+    - In the Spotify flow, catch connection errors and save the cache if the run crashes.
+19. **Follow up on what the review did not cover**
+    - Measure how much the items above affect the real data and cached pages.
+    - Check Discogs matching against the live API: it compares a track name with a *release* title and relies on `artists_sort` (relates to item 8 and Known Issue 17).
+    - Review `infra/` in full, and how the front end renders scraped names.
 
 Old:
 - When internet is better take a screenshot of graph for README
@@ -93,7 +143,7 @@ Old:
   - asses data quality, clean if necessary
 - design and perform NLP analysis for communities
 - intergate two analyses
-- Experiment with the Leiden algo for community detection rather than Louvain
+- ~~Experiment with the Leiden algo for community detection rather than Louvain~~ Done for the web export (warm-started Leiden, `src/web_communities.py`); the Graphistry pipeline keeps Louvain
 - Re-implement the graph visualisation with Neo4J
 
 ## Running Locally
@@ -142,3 +192,13 @@ See [docs/graph_schema.md](docs/graph_schema.md) for how these affect the graph.
 12. **Non-400 `SpotifyException` left `test_search` unbound:** now logged and returns `None`.
 13. **`DiscogsTrackID` was misnamed:** renamed `DiscogsGenres`.
 
+### Skills
+- AWS and Cloud Architecture, security, IAM
+- Terraform, IaC
+
+## License
+Copyright (C) 2024-2026 byrnesy924
+
+The code in this repository is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only), without any warranty. If you run a modified version as a network service, the license requires you to offer its users the corresponding source. Versions previously published under the MIT License remain available under those terms.
+
+**Data is not covered.** Tracklist data originates from [1001 Tracklists](https://www.1001tracklists.com/), and genre data from Spotify and Discogs. This license grants no rights over that third-party data, including data derived from it.

@@ -1,0 +1,2 @@
+# Normalise line endings in the web front end (tooling there assumes LF)
+web/** text=auto eol=lf

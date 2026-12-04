@@ -1,0 +1,92 @@
+# Front end CI/CD (web/). Every PR and push runs the quality gates (no secrets needed); a push to
+# main that passes them then deploys to Cloudflare: `npm run deploy` builds with --mode published
+# and runs `wrangler deploy` (Worker + static assets at https://map.deepsets.io).
+#
+# Deploy credentials (backend build plan, step 3.4): GitHub environment `production` (main only),
+# secret CLOUDFLARE_API_TOKEN (`ci-deploy-site`: Workers Scripts + Workers Routes on deepsets.io
+# only) and variable CLOUDFLARE_ACCOUNT_ID. Pull requests never see them.
+name: web
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/web.yml']
+  pull_request:
+    paths: ['web/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  # Cancel superseded PR runs; never cancel a deploy half-way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - name: Bundle budget
+        run: npm run budget
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end (app + production CSP, with axe)
+        run: npx playwright test # the build above is what `vite preview` serves
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
+
+  deploy:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://map.deepsets.io
+    # Never two deploys at once; a newer push waits for the running one instead of cutting it off.
+    concurrency:
+      group: deploy-site
+      cancel-in-progress: false
+    permissions:
+      contents: read # no id-token: this job doesn't touch AWS
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci # exactly package-lock.json, including the pinned wrangler
+      # The same source the checks job tested, built with --mode published (the graph comes from
+      # /graph/v1/latest.json), then uploaded as a new Worker version that goes live at once.
+      - name: Build and deploy (wrangler)
+        run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Smoke test (the live site answers with its security headers)
+        run: |
+          curl -sSfI https://map.deepsets.io/ | grep -i '^content-security-policy:'
+          curl -sSfI https://map.deepsets.io/graph/v1/latest.json | grep -i '^x-graph-cache:'

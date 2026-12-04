@@ -1,10 +1,13 @@
 [project]
 name = "boiler-room-analytics"
 version = "0.1.0"
-requires-python = ">=3.11"
+license = "AGPL-3.0-only"
+requires-python = ">=3.12,!=3.14.1"
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "boto3>=1.44.15",
     "graphistry>=0.62.1",
+    "igraph",
     "matplotlib>=3.11.2",
     "networkx>=3.7",
     "numpy>=2.5.5",
@@ -17,7 +20,11 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9.2.0", "ruff>=0.17.6"]
+dev = [
+    "moto[s3]>=5.2.6",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -36,9 +36,9 @@ Ask before moving to the next stage. If the user says "just do it", drop steps 1
 | Area | Default | Switch when |
 |---|---|---|
 | Build | Vite + TypeScript (SPA, static output) | need SEO/SSR -> SvelteKit/Astro |
-| UI framework | Svelte 5 (tiny runtime, simple reactivity) | want biggest ecosystem/hiring relevance -> React (or Preact for size) |
-| Graph rendering | Sigma.js + graphology (WebGL) | < ~1-2k nodes and want rich styling -> Cytoscape.js; tiny/custom -> d3-force + canvas |
-| Styling | Plain CSS with custom properties (tokens), CSS modules/scoped | team prefers utility CSS -> Tailwind |
+| UI framework | React | want tiny runtime/simple reactivity -> Svelte 5 (or Preact for size) |
+| Graph rendering | Sigma.js + graphology (WebGL) | graph grows very large -> cosmos.gl; < ~1-2k nodes and want rich styling -> Cytoscape.js |
+| Styling | Tailwind CSS | prefer plain CSS with custom properties -> Plain CSS (tokens), CSS modules/scoped |
 | Data | Precomputed static files, fetched once and cached | graph too big / frequent updates -> paginated API |
 | Layout | Precompute positions offline (Python, `SEED=42`) and ship them | live relayout needed -> force layout in a Web Worker |
 | Chat transport | Streaming (SSE/fetch stream) via serverless proxy | |

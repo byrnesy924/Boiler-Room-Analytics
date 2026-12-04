@@ -373,7 +373,6 @@ Noia,Neida,66.666664
 Noia,Nidia,66.666664
 Noia,Sonia,66.666664
 Noia,Xynia,66.666664
-Noia,NA,66.666664
 Noia,Noir,75.0
 Noia,Oviña,66.666664
 Noia,Noia VIP,66.666664
@@ -571,6 +570,7 @@ Leonce,Lecrae,66.666664
 Leonce,Lonely,66.666664
 Leonce,Silence,76.92308
 Leonce,Lemon,72.72727
+J:Kenzo,Henzo,66.666664
 Compa,Cola,66.666664
 Compa,COMA,88.888885
 Compa,Compass,83.333336
@@ -794,7 +794,6 @@ iNTROSPEKT,Trope,66.666664
 Marc Acardipane,Marco Carola,66.666664
 Marc Acardipane,Marco Faraone,71.42857
 Henzo,HNQO,66.666664
-Henzo,J:Kenzo,66.666664
 Henzo,Deno,66.666664
 Henzo,HEDO,66.666664
 Henzo,RENO,66.666664
@@ -1268,12 +1267,12 @@ DJ Bonekinha Iraquiana,Bonekinha Iraquiana,92.68293
 Rasa,Ras G,66.666664
 Rasa,Rampa,66.666664
 Rasa,Laksa,66.666664
+Rasa,Causa,66.666664
 Rasa,Radar,66.666664
 Rasa,Traka,66.666664
+Rasa,Caspa,66.666664
 Rasa,Roska,66.666664
 Rasa,Brassica,66.666664
-Rasa,Causa,66.666664
-Rasa,Caspa,66.666664
 Rasa,Asna,75.0
 Rasa,Crash,66.666664
 Rasa,Asake,66.666664
@@ -1564,7 +1563,6 @@ NARA,Naka,75.0
 NARA,Narna,88.888885
 NARA,Arfa,75.0
 NARA,Arapu,66.666664
-NARA,NA,66.666664
 NARA,Mara,75.0
 NARA,Ana Rago,66.666664
 NARA,Snare,66.666664
@@ -1602,6 +1600,7 @@ Oxia,Xynia,66.666664
 Oxia,Oviña,66.666664
 Dillinja,J Dilla,66.666664
 Dillinja,Madvillain,66.666664
+Dillinja,Collinjah,70.588234
 Dillinja,Wilhelmina,66.666664
 Brutalismus 3000,Brutalism 3000,93.333336
 Guy Contact,Guy Mac,66.666664
@@ -2173,11 +2172,11 @@ Monki,MKII,66.666664
 Carista,CAIVA,66.666664
 Carista,Caiva,66.666664
 Carista,Ciara,66.666664
+Carista,Causa,66.666664
 Carista,Camisra,71.42857
+Carista,Caspa,66.666664
 Carista,Christian S,66.666664
 Carista,Tarikata,66.666664
-Carista,Causa,66.666664
-Carista,Caspa,66.666664
 Carista,Badsista,66.666664
 Carista,Crisstiano,70.588234
 Carista,Christ,76.92308
@@ -2664,6 +2663,7 @@ Priku,Pinku,80.0
 Priku,Pikuin,72.72727
 Priku,Premiesku,71.42857
 BEIGE,Peligre,66.666664
+BEIGE,dBridge,66.666664
 BEIGE,Levrige,66.666664
 BEIGE,Bing,66.666664
 BEIGE,Mige,66.666664
@@ -2697,6 +2697,7 @@ Benga,Mega,66.666664
 Benga,Beat,66.666664
 Interplanetary Criminal,Ten Pence Criminal,68.29269
 TSVI,Tsvi,100.0
+TSVI,TMSV,75.0
 Caiva,Camisra,66.666664
 Caiva,CARV,66.666664
 Caiva,Clarian,66.666664
@@ -3089,7 +3090,6 @@ NAO,Ago,66.666664
 NAO,Nap,66.666664
 NAO,Bno,66.666664
 NAO,Naco,85.71429
-NAO,NA,80.0
 NAO,Dynamo,66.666664
 NAO,Lao,66.666664
 Aleja Sanchez,QLM Jolem Sanchez,66.666664
@@ -3795,7 +3795,6 @@ Mina,Manao,66.666664
 Mina,Mija,75.0
 Mina,MUNA,75.0
 Mina,Mincy,66.666664
-Mina,NA,66.666664
 Mina,Ms. Nina,66.666664
 Mina,Ominate,72.72727
 Mina,Dominica,66.666664
@@ -3965,7 +3964,6 @@ Nas,Nap,66.666664
 Nas,Nes,66.666664
 Nas,EAS,66.666664
 Nas,Das,66.666664
-Nas,NA,80.0
 Nas,gAs,66.666664
 Nas,Zanias,66.666664
 Nas,Snacks,66.666664
@@ -4651,6 +4649,9 @@ Askkin,Yakki,72.72727
 Askkin,Akinsa,66.666664
 Askkin,Surkin,66.666664
 Askkin,Ski,66.666664
+Piezo,Pizarro,66.666664
+Piezo,Pine,66.666664
+Piezo,Pilo,66.666664
 Syclops,Scope,66.666664
 Syclops,CLOSE,66.666664
 BrEaCh,Brenda,66.666664
@@ -5023,6 +5024,17 @@ Notzing,nthng,66.666664
 Notzing,Not Waving,70.588234
 Notzing,Neotoxin,66.666664
 Notzing,Not Waiting,66.666664
+Causa,Camisra,66.666664
+Causa,Caspa,80.0
+Causa,Ausgang,66.666664
+Causa,Cause,80.0
+Causa,Cauxs,80.0
+Causa,Asna,66.666664
+Causa,Catscan,66.666664
+Causa,Cassius,66.666664
+Causa,Aqua,66.666664
+Causa,Caru,66.666664
+Causa,Icarus,72.72727
 RSD,ROD,66.666664
 RSD,Dsd,66.666664
 RSD,KRSLD,75.0
@@ -5304,6 +5316,7 @@ Notion,Intuition,66.666664
 Notion,Otone,72.72727
 Notion,Khotin,66.666664
 Notion,Infektion,66.666664
+Notion,Nomine,66.666664
 Notion,Benton,66.666664
 Notion,Nicson,66.666664
 Notion,Neotoxin,71.42857
@@ -5481,9 +5494,6 @@ Anthony Rother,Anthony Parasole,73.333336
 Anthony Rother,Tony Romera,72.0
 Odymel,ODE,66.666664
 Odymel,Models,66.666664
-Piezo,Pizarro,66.666664
-Piezo,Pine,66.666664
-Piezo,Pilo,66.666664
 DJ Rush,DJ Haus,71.42857
 DJ Rush,DJ Freshly,70.588234
 DJ Rush,J Hus,66.666664
@@ -5622,7 +5632,6 @@ Alex Farell,Alex Celler,72.72727
 Ariana Grande,Marvin Gaye,66.666664
 Ariana Grande,Barbara Hernandez,66.666664
 Ariana Grande,Allan Grank,66.666664
-Camisra,Causa,66.666664
 Camisra,Caspa,66.666664
 Camisra,Chambray,66.666664
 Camisra,clair,66.666664
@@ -5972,7 +5981,6 @@ Nara,Naka,75.0
 Nara,Narna,88.888885
 Nara,Arfa,75.0
 Nara,Arapu,66.666664
-Nara,NA,66.666664
 Nara,Mara,75.0
 Nara,Ana Rago,66.666664
 Nara,Snare,66.666664
@@ -6407,6 +6415,12 @@ Keith Carnal,Keith Mac,66.666664
 Keith Carnal,Keith Mansfield,66.666664
 Keith Carnal,Aethernal,66.666664
 Keith Carnal,TC4 Carnival,66.666664
+Caspa,Asna,66.666664
+Caspa,Catscan,66.666664
+Caspa,Casseopaya,66.666664
+Caspa,Scarpa,72.72727
+Caspa,Gaspard,66.666664
+Caspa,CAPTA!N,66.666664
 Bambounou,Bambook,75.0
 Blaqstarr,A-Star,66.666664
 Blaqstarr,Last Year,66.666664
@@ -6690,12 +6704,14 @@ AFX,Fix,66.666664
 AFX,DAF,66.666664
 AFX,DFX,66.666664
 AFX,Wax,66.666664
+AFX,Axh,66.666664
 AFX,AF,80.0
 AFX,Raf,66.666664
 AFX,Tax,66.666664
 AFX,Marfox,66.666664
 AFX,SAX,66.666664
 AFX,Sax,66.666664
+Distance (UK),DRS (UK),66.666664
 Dam Swindle,Da Intalex,66.666664
 Dam Swindle,Swindle,77.77778
 Steve Poindexter,Stevie Wonder,75.86207
@@ -6972,6 +6988,7 @@ One,Jones,75.0
 One,Otone,75.0
 One,EdOne,75.0
 One,ODE,66.666664
+One,Nomine,66.666664
 One,LX ONE,66.666664
 One,Stones,66.666664
 One,Clone,75.0
@@ -7617,7 +7634,6 @@ Arjun Vagale,Arjuna,66.666664
 Nyra,Nog4Yra,72.72727
 Nyra,Narna,66.666664
 Nyra,YTRAM,66.666664
-Nyra,NA,66.666664
 Nyra,Enya,75.0
 Nyra,Onra,75.0
 Jordan Nocturne,Jordan Gardener,66.666664
@@ -8732,7 +8748,6 @@ Dogger,Jagger,66.666664
 Nuyorican Soul,Dutchican Soul,71.42857
 Nuyorican Soul,Urban Soul,75.0
 DRS (UK),Reese (US),66.666664
-DRS (UK),Distance (UK),66.666664
 DRS (UK),LSD (UK),75.0
 DRS (UK),SWIM (UK),70.588234
 Mutant Joe,Fat Joe,70.588234
@@ -9207,16 +9222,6 @@ Larria,Farina,66.666664
 Larria,Clarian,76.92308
 Larria,Karima,66.666664
 Larria,Africa,66.666664
-Causa,Ausgang,66.666664
-Causa,Caspa,80.0
-Causa,Cause,80.0
-Causa,Cauxs,80.0
-Causa,Asna,66.666664
-Causa,Catscan,66.666664
-Causa,Cassius,66.666664
-Causa,Aqua,66.666664
-Causa,Caru,66.666664
-Causa,Icarus,72.72727
 D-Operation Drop,Operation Ivy,68.965515
 Frankel,Freak,66.666664
 Frankel,FRAME,66.666664
@@ -9370,12 +9375,6 @@ Egoless,Peoples,71.42857
 Egoless,Glass,66.666664
 Egoless,Eagle,66.666664
 Egoless,Timeless,66.666664
-Caspa,Asna,66.666664
-Caspa,Catscan,66.666664
-Caspa,Casseopaya,66.666664
-Caspa,Scarpa,72.72727
-Caspa,Gaspard,66.666664
-Caspa,CAPTA!N,66.666664
 Mariah Carey,Maria Amor,72.72727
 Mariah Carey,Martial Canterel,71.42857
 TAFKAMP,Tamam,66.666664
@@ -9424,10 +9423,12 @@ Space Jams,Sawyer James,72.72727
 Space Jams,Space Rangers,69.565216
 Soul Central,Soulecta,70.0
 Soul Central,Soul Center,86.95652
+Soul Central,Sound Control,72.0
 Soul Central,Central,73.68421
 Soul Central,The Central,69.565216
 Robert Dietz,Robert Miles,75.0
 Robert Dietz,Robert Babicz,72.0
+Gemi,Gremlinz,66.666664
 Deodato,Death,66.666664
 Deodato,Deadbeat,66.666664
 Imagination,Zombie Nation,66.666664
@@ -9621,7 +9622,6 @@ ANNA,Narna,66.666664
 ANNA,Yunna,66.666664
 ANNA,Anmon,66.666664
 ANNA,Anden,66.666664
-ANNA,NA,66.666664
 ANNA,Santana,72.72727
 ANNA,Annix,66.666664
 ANNA,Antenna,72.72727
@@ -9745,6 +9745,7 @@ Black Motion,Black Magic,69.565216
 Cinthie,Lithe,66.666664
 Ansome,Mans O,66.666664
 Ansome,Ansbro,66.666664
+Ansome,Nomine,66.666664
 Ansome,Awesome 3,66.666664
 Ansome,Fasme,72.72727
 Ansome,Hanson,66.666664
@@ -10586,6 +10587,10 @@ Nero,Leroy,66.666664
 Nero,Hiero,66.666664
 NGHTMRE,Nightmare,87.5
 NGHTMRE,Night Moves,66.666664
+dBridge,Borge,66.666664
+dBridge,Braiden,71.42857
+dBridge,D-bridge,93.333336
+dBridge,Pj Bridger,70.588234
 District,Kerrier District,66.666664
 District,Delistic,75.0
 District,Distor,71.42857
@@ -11761,6 +11766,7 @@ Peekaboo,SPEEKA,71.42857
 Combine,Kombe,66.666664
 Combine,Ambiance,66.666664
 Combine,Ominate,71.42857
+Combine,Nomine,76.92308
 Combine,Clone,66.666664
 N-TYPE,N-ter,72.72727
 Cimm,CASSIMM,72.72727
@@ -11955,6 +11961,7 @@ Club Angel,Club Cheval,66.666664
 Ojerime,Jerm,72.72727
 Ojerime,Jerome,76.92308
 Matty Ralph,Matt Early,66.666664
+Matty Ralph,Matty G,66.666664
 Matty Ralph,Matty Rico,66.666664
 666,SPF666,66.666664
 Vilchezz,Vice,66.666664
@@ -12310,7 +12317,6 @@ Asna,Anas,75.0
 Asna,Narna,66.666664
 Asna,Asake,66.666664
 Asna,Sonia,66.666664
-Asna,NA,66.666664
 Asna,Shena,66.666664
 Asna,Snap!,66.666664
 Asna,Sasac,66.666664
@@ -12323,7 +12329,6 @@ Asna,Dansa,66.666664
 Asna,Gasta,66.666664
 Naim,Nalin,66.666664
 Naim,Nali,75.0
-Naim,NA,66.666664
 Naim,Chaim,66.666664
 Naim,Nami,75.0
 Naim,Rakim,66.666664
@@ -12537,6 +12542,7 @@ ASH,Taishi,66.666664
 ASH,Alisha,66.666664
 ASH,Ash B.,66.666664
 ASH,Tapesh,66.666664
+ASH,Axh,66.666664
 ASH,R-ASH,75.0
 ASH,Zas,66.666664
 ASH,Aisha,75.0
@@ -12654,7 +12660,6 @@ Dido,Disco,66.666664
 Anas,Narna,66.666664
 Anas,#Ans,75.0
 Anas,Bangs,66.666664
-Anas,NA,66.666664
 Anas,Zanias,80.0
 Anas,BANKS,66.666664
 Anas,Akase,66.666664
@@ -12684,7 +12689,6 @@ Basicz,Baseck,66.666664
 Basicz,Biasonic,71.42857
 Lena,Lens,75.0
 Lena,Leinad,80.0
-Lena,NA,66.666664
 Lena,Enya,75.0
 Lena,Shena,66.666664
 Lena,EN,66.666664
@@ -12793,7 +12797,6 @@ DJ IP,DJ Dior,66.666664
 PNAU,Pinku,66.666664
 PNAU,Paul,75.0
 PNAU,Hypna,66.666664
-PNAU,NA,66.666664
 PNAU,Naux,75.0
 PNAU,Paqua,66.666664
 PNAU,Pacou,66.666664
@@ -12834,6 +12837,7 @@ SGARRA,Scarpa,66.666664
 Aexhy,Oxhy,66.666664
 Aexhy,Lexy,66.666664
 Aexhy,Rexy,66.666664
+Aexhy,Axh,75.0
 Dogpatrol,Dougal,66.666664
 Dyslecta,Soulecta,75.0
 Dyslecta,Sect,66.666664
@@ -12953,7 +12957,6 @@ Naka,Baka,75.0
 Naka,AKVMA,66.666664
 Naka,Yaka,75.0
 Naka,Hakai,66.666664
-Naka,NA,66.666664
 Naka,Tonka,66.666664
 Naka,Nebraska,66.666664
 Naka,Don Laka,66.666664
@@ -13495,7 +13498,6 @@ Quelza,Pulzar,66.666664
 Royal T,Royal House,66.666664
 Royal T,ROYALÈ US,75.0
 Dnza,Driza,66.666664
-Dnza,NA,66.666664
 Dnza,Danga,66.666664
 Dnza,Dansa,66.666664
 Pocz,Epoch,66.666664
@@ -13600,7 +13602,6 @@ OCB,Rob,66.666664
 OCB,Bob,66.666664
 MUNA,Yunna,66.666664
 MUNA,Mountain,66.666664
-MUNA,NA,66.666664
 MUNA,Aluna,66.666664
 MUNA,Munir,66.666664
 Aggromance,Ambiance,66.666664
@@ -13680,6 +13681,7 @@ Lijah,Misjah,72.72727
 Lijah,Lijay,80.0
 Lijah,LaiBach,66.666664
 Lijah,Elijah,90.90909
+Lijah,Collinjah,71.42857
 MoonDoctoR,Moondoctor,100.0
 MoonDoctoR,Doctor P,66.666664
 Moondoctor,Doctor P,66.666664
@@ -13949,7 +13951,6 @@ Pasquinel,Aquila,66.666664
 Nake,Asake,66.666664
 Nake,Askel,66.666664
 Nake,Malke,66.666664
-Nake,NA,66.666664
 Nake,Oake,75.0
 Nake,Nackt,66.666664
 Nake,Inkke,66.666664
@@ -14114,7 +14115,6 @@ Levrige,Serge,66.666664
 Levrige,Elere,66.666664
 Levrige,Levitate,66.666664
 MRTN.,MTWN,66.666664
-Nap,NA,80.0
 Nap,Snap!,75.0
 Nap,App,66.666664
 Pine,Spinifex,66.666664
@@ -15647,6 +15647,7 @@ Fred Frith,Fred Rister,76.190475
 Jt Music,More Music,66.666664
 Oddprophet,Odopt,66.666664
 Oddprophet,Odd People,70.0
+K-NINE,Nomine,66.666664
 K-NINE,Nne,66.666664
 K-NINE,Knife,72.72727
 AKVMA,Yaka,66.666664
@@ -15940,6 +15941,7 @@ Faxid,Laid,66.666664
 ZZT,Zutzut,66.666664
 GRiZ,Grain,66.666664
 GRiZ,Triz,75.0
+GRiZ,Gremlinz,66.666664
 Teksa,Esta,66.666664
 Teksa,Toka,66.666664
 Suae,Suman,66.666664
@@ -17036,7 +17038,6 @@ Mary Lake,Mark Leckey,70.0
 CTRLS,Central,66.666664
 Naco,ACOR,75.0
 Naco,NYCO,75.0
-Naco,NA,66.666664
 Naco,N-com,66.666664
 Naco,Ignacio,72.72727
 Naco,Nackt,66.666664
@@ -17697,7 +17698,6 @@ Leisure Dub,Pleasure Dome,66.666664
 STR4TA,Strada,66.666664
 Grady Tate,Andy Slate,70.0
 Grady Tate,Baby Tate,73.68421
-Nali,NA,66.666664
 Nali,Neal,75.0
 Nali,Ontal,66.666664
 Nali,Aeli,75.0
@@ -18021,13 +18021,6 @@ Hd Mirror,Hdmirror,94.117645
 Physique,Mystique,75.0
 Physique,Phonique,75.0
 Vessel,Vee,66.666664
-NA,Enya,66.666664
-NA,Naux,66.666664
-NA,Neal,66.666664
-NA,Nami,66.666664
-NA,Nena,66.666664
-NA,A,66.666664
-NA,Onra,66.666664
 Varg2,Svarog,72.72727
 Exilee,Elere,72.72727
 Exilee,Delete,66.666664
@@ -19419,6 +19412,7 @@ Mytron,Mysteron,85.71429
 Tirzah,Troath,66.666664
 Tirzah,Timbah,66.666664
 The Messenger,The Meeting,75.0
+Total Control,Sound Control,69.23077
 Total Control,Lost Kontrol,72.0
 Total Control,Ground Control,66.666664
 D.M.S.,D.e.k.,66.666664
@@ -20095,6 +20089,7 @@ Dam Funk,David Vunk,66.666664
 Dam Funk,Medieval Funk,66.666664
 Robytek,Erotek,76.92308
 Robytek,Rote,72.72727
+Tsvi,TMSV,75.0
 Snkls,Snacks,72.72727
 Snkls,SNAILS,72.72727
 Lemonick,Leon,66.666664
@@ -20123,6 +20118,7 @@ PNL,Pan,66.666664
 Detente,Dilettante,70.588234
 Detente,Delete,76.92308
 Santa Muerte,Svntv Mverte,75.0
+Ominate,Nomine,76.92308
 Ominate,Dominica,66.666664
 Ominate,Luminite,66.666664
 Ominate,Mindstate,75.0
@@ -20212,6 +20208,7 @@ Shyne,Rhye,66.666664
 Shyne,Hynes,80.0
 Foxy Brown,Jocelyn Brown,69.565216
 Fabolous,Taboos,71.42857
+Eminem,Nomine,66.666664
 Toto,Lotso,66.666664
 Toto,Joton,66.666664
 Yarbrough,Rough,71.42857
@@ -20294,6 +20291,7 @@ Mike,MK,66.666664
 Mike,MikeQ,88.888885
 Illogic,Ilogik,76.92308
 Headrillaz,Drill,66.666664
+Soul Center,Sound Control,66.666664
 Soul Center,Sacral Center,75.0
 Sugar Coated,Fur Coat,70.0
 Alden,Dean,66.666664
@@ -20346,6 +20344,7 @@ Talski,Taleko,66.666664
 Talski,Tarsis,66.666664
 Talski,Ski,66.666664
 Sleeper,SLEEPER,100.0
+Wax,Axh,66.666664
 Wax,Tax,66.666664
 Wax,SAX,66.666664
 Wax,Sax,66.666664
@@ -20483,6 +20482,16 @@ DJ Hazard,DJ Hd,71.42857
 DJ Hazard,DJ Madara,66.666664
 DJ Hazard,DJ Wzrd,75.0
 Enigma (DE),NIKK (DE),70.0
+Nomine,Mino Mino,66.666664
+Nomine,Nookie,66.666664
+Nomine,Nne,66.666664
+Axh,Tax,66.666664
+Axh,SAX,66.666664
+Axh,Sax,66.666664
+Matty G,Matty Rico,70.588234
+Matty G,Matt Mus,66.666664
+Sound Control,Sound Of Gold,69.23077
+Sound Control,Ground Control,88.888885
 Dirtklod,Dirt,66.666664
 Headhunter,Headcrasher,66.666664
 Juss B,Subass Bb,66.666664
@@ -21479,6 +21488,7 @@ So Wood,Woods,66.666664
 DJ Sebb,DJ Steve,66.666664
 DJ Sebb,DJ Steef,66.666664
 Birchill,Chilled,66.666664
+Elijah,Collinjah,66.666664
 DANCE,D-Fence,66.666664
 DANCE,Nice,66.666664
 DANCE,Daniel,72.72727
