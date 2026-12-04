@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StatusOverlay } from './components/StatusOverlay';
-import { GRAPH_URL } from './config';
+import { GRAPH_URL, SOURCE_URL } from './config';
 import { toGraphLoadError } from './datasource/errors';
 import { createStaticFileSource } from './datasource/staticFileSource';
 import { useGraphData } from './hooks/useGraphData';
@@ -30,6 +30,16 @@ export default function App() {
               <span aria-hidden className="h-3 w-44 rounded bg-border motion-safe:animate-pulse" />
             )
           )}
+          {/* AGPL section 13: people using the site over a network are offered the source. */}
+          <a
+            href={SOURCE_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="Source code, licensed under AGPL-3.0"
+            className="text-xs text-muted underline underline-offset-2"
+          >
+            Source
+          </a>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </header>
