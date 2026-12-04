@@ -153,7 +153,7 @@ token scoping and rotation · CloudTrail and Cloudflare audit logs · CI workflo
 | # | Step | Who |
 |---|---|---|
 | 3.1 | ✅ (2026-12-04) Terraform: GitHub OIDC identity provider in `infra/account` (one per AWS account). | [Agent] drafts, [Together] read the plan, [You] apply |
-| 3.2 | ✅ (2026-12-04) Terraform: `publisher` role in `infra/pipeline`. Trust policy: only `repo:byrnesy924/deepsets.io:environment:production` (repo renamed from Boiler-Room-Analytics 2026-12-04), audience `sts.amazonaws.com`. Permission policy: the exact actions in the table above, on the private bucket's ARN and prefixes. | [Agent] drafts, [Together] read every statement, [You] apply |
+| 3.2 | ✅ (2026-12-04) Terraform: `publisher` role in `infra/pipeline`. Trust policy: only `repo:byrnesy924@89000131/deepsets.io@888311615:environment:production` (GitHub's `sub` includes the immutable owner and repo ids, found in CloudTrail 2026-12-04; repo renamed from Boiler-Room-Analytics), audience `sts.amazonaws.com`. Permission policy: the exact actions in the table above, on the private bucket's ARN and prefixes. | [Agent] drafts, [Together] read every statement, [You] apply |
 | 3.3 | Cloudflare: create the two CI tokens (separate from the laptop ones). Note their expiry dates. | [You], [Agent] guides |
 | 3.4 | GitHub: environment `production` (deployment branches: `main` only). **Secrets:** `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_API_TOKEN`. **Variables** (not secret): `AWS_PUBLISHER_ROLE_ARN`, `BRA_PRIVATE_BUCKET`, `BRA_PUBLIC_BUCKET`, `BRA_R2_ENDPOINT`, `CLOUDFLARE_ACCOUNT_ID`. | [You] |
 | 3.5 | Upload the latest silver run to `silver/cleaned_boiler_room_data/run=<id>/` in the private bucket so CI has an input. | [You] |

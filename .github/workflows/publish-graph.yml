@@ -76,6 +76,7 @@ jobs:
           ls data/processed/silver/cleaned_boiler_room_data/run=*/_manifest.json
 
       - name: R2 credentials (profile "r2", on this runner only)
+        id: r2
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -92,14 +93,17 @@ jobs:
           args=(--skip-clean --target s3)
           if [[ "$FRESH_COMMUNITIES" == "true" ]]; then args+=(--fresh-communities); fi
           if [[ "$RELAYOUT" == "true" ]]; then args+=(--relayout); fi
-          uv run python -m src.refresh_web_graph "${args[@]}"
+          # --no-sync: use the environment installed above (no dev tools), don't re-sync it
+          uv run --no-sync python -m src.refresh_web_graph "${args[@]}"
 
       - name: What is live now
-        if: always()
+        # Also after a failed publish (shows what stayed live), but only once credentials exist,
+        # so it never buries the real error under a follow-on one.
+        if: always() && steps.r2.outcome == 'success'
         run: |
           {
             echo '### Published graph'
             echo '```json'
-            uv run python -m src.publish_graph --target s3 status
+            uv run --no-sync python -m src.publish_graph --target s3 status
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
