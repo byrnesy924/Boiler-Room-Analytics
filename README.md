@@ -195,3 +195,10 @@ See [docs/graph_schema.md](docs/graph_schema.md) for how these affect the graph.
 ### Skills
 - AWS and Cloud Architecture, security, IAM
 - Terraform, IaC
+
+## License
+Copyright (C) 2024-2026 byrnesy924
+
+The code in this repository is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only), without any warranty. If you run a modified version as a network service, the license requires you to offer its users the corresponding source. Versions previously published under the MIT License remain available under those terms.
+
+**Data is not covered.** Tracklist data originates from [1001 Tracklists](https://www.1001tracklists.com/), and genre data from Spotify and Discogs. This license grants no rights over that third-party data, including data derived from it.
